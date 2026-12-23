@@ -1,0 +1,21 @@
+[package]
+name = "harness"
+description = "Runs BlendWarden against the Blend v2 mainnet contract code under real authorization"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+stellar-accounts = { workspace = true }
+blend-guard = { path = "../../contracts/blend-guard" }
+demo-oracle = { path = "../../contracts/demo-oracle" }
+warden-account = { path = "../../contracts/warden-account" }
+ed25519-dalek = "2.1.1"

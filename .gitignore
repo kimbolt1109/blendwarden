@@ -1,0 +1,7 @@
+target/
+node_modules/
+.env
+.omc/
+.claude-flow/
+dist/
+test_snapshots/

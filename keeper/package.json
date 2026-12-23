@@ -1,0 +1,29 @@
+{
+  "name": "blendwarden-keeper",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "demo": "node demo/run.ts",
+    "verify": "node demo/verify.ts",
+    "web": "vite web",
+    "build": "vite build web",
+    "test": "node --test \"test/*.test.ts\"",
+    "typecheck": "tsc && tsc -p web"
+  },
+  "dependencies": {
+    "@blend-capital/blend-sdk": "4.0.0",
+    "@stellar/stellar-sdk": "17.4.0"
+  },
+  "devDependencies": {
+    "@fontsource-variable/familjen-grotesk": "^5.3.1",
+    "@types/node": "24.0.0",
+    "typescript": "5.9.3",
+    "vite": "^7.3.8"
+  }
+}

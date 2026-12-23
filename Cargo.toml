@@ -1,0 +1,30 @@
+[workspace]
+resolver = "2"
+members = ["contracts/blend-guard", "contracts/warden-account", "contracts/demo-oracle", "tests/harness"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+soroban-sdk = "=28.0.0"
+stellar-accounts = "=0.8.0"
+
+[profile.release]
+opt-level = "z"
+overflow-checks = true
+debug = 0
+strip = "symbols"
+debug-assertions = false
+panic = "abort"
+codegen-units = 1
+lto = true
+
+[profile.dev]
+debug = 0
+
+# The tests interpret WebAssembly; optimized dependencies make them several times faster.
+[profile.dev.package."*"]
+opt-level = 2

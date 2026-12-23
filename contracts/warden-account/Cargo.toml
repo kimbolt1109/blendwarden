@@ -1,0 +1,15 @@
+[package]
+name = "warden-account"
+description = "OpenZeppelin stellar-accounts v0.8.0 smart account used by the BlendWarden demo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+stellar-accounts = { workspace = true }

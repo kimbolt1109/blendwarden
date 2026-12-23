@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>BlendWarden: here is the key, try to take the money</title>
+    <meta name="description" content="A bot key that can save a Blend loan on Stellar, and cannot take the money. Try it with the real key." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='5' cy='8' r='3.2' fill='none' stroke='%23c79a2b' stroke-width='2'/%3E%3Cpath d='M8 8h7v3M12 8v2' fill='none' stroke='%23c79a2b' stroke-width='2'/%3E%3C/svg%3E" />
+    <script type="module" src="./src/main.ts"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Here is the key to this loan. Try to take the money.</h1>
+        <p class="lead">
+          Someone lent 10,000 XLM on Blend, borrowed 700 USDC, and gave a bot this key so it can rescue the loan when
+          prices fall. Suppose the key leaks. What can a thief do with it?
+        </p>
+        <p class="key"><span>Keeper’s secret key</span> <code id="key"></code></p>
+        <p class="aside">Published on purpose. It works on Stellar’s test network only, where money has no value.</p>
+      </header>
+
+      <section aria-labelledby="try">
+        <h2 id="try">Same loan, same key, with and without BlendWarden</h2>
+        <p>
+          Each button signs a real call with that key and asks the Stellar test network what would happen. The
+          network checks everything as if it were real, but this page never sends the call.
+        </p>
+        <p id="notice" class="notice" hidden></p>
+        <div id="attempts"></div>
+      </section>
+
+      <section aria-labelledby="proof">
+        <h2 id="proof">What the key is for</h2>
+        <p>These calls were sent for real. Each one links to its record on the test network.</p>
+        <ol id="steps"></ol>
+      </section>
+
+      <section aria-labelledby="yours">
+        <h2 id="yours">How far can XLM fall before your loan is in trouble?</h2>
+        <p>
+          Uses live prices from Blend’s “Fixed v2.1” pool on the main network. It only reads. Leave the address empty to
+          see the example loan from above.
+        </p>
+        <form id="loan">
+          <label>Your Stellar address <input name="address" autocomplete="off" spellcheck="false" placeholder="G… or C…" /></label>
+          <button>Show my loan</button>
+        </form>
+        <div id="result" aria-live="polite"></div>
+      </section>
+
+      <footer>
+        BlendWarden is an unaudited hackathon project. Its bot refuses to send anything on the main network.
+      </footer>
+    </main>
+  </body>
+</html>
