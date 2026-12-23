@@ -47,7 +47,11 @@ button {
 button:hover { background: #2b3b4c; }
 button:disabled { background: var(--muted); cursor: progress; }
 :focus-visible { outline: 3px solid var(--brass); outline-offset: 3px; }
-.notice { padding: 0.9rem 1.1rem; background: var(--plate); }
+#open { padding: 0.8rem 1.4rem; font-size: 1.125rem; }
+#progress { margin: 1.25rem 0 0; padding: 0; list-style: none; }
+#progress li + li { margin-top: 0.2rem; }
+[hidden] { display: none !important; }
+.notice { max-width: 40rem; margin-top: 1.25rem; padding: 0.9rem 1.1rem; background: var(--plate); }
 
 table { width: 100%; margin-top: 1.5rem; border-collapse: collapse; background: var(--plate); }
 th, td { width: 33%; padding: 1rem 1.1rem; text-align: left; vertical-align: top; font-weight: 400; }

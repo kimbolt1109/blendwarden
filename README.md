@@ -17,8 +17,8 @@ each Blend call, reads the list of requests inside, and lets the key do three th
 (It can also collect your BLND rewards into your account, if you allow that.)
 Everything else is refused on chain, whoever holds the key.
 
-The [web page](keeper/web) hands you the demo keeper's real key and lets you try to steal
-with it: `cd keeper && npm ci && npm run web`.
+The [web page](keeper/web) opens a loan on the test network with keys made in your
+browser, then lets you try to rob yourself: `cd keeper && npm ci && npm run web`.
 
 ## See it work
 
@@ -48,7 +48,7 @@ policy, the same key and signature walk away with the collateral.
 | Claim | Status | Check it |
 |---|---|---|
 | The policy's rules | 19 tests, one of them against a second implementation | `cargo test -p blend-guard` |
-| Rescues and attacks against Blend's mainnet code | 24 tests | `cargo test -p harness --test all` |
+| Rescues and attacks: our built contract files against Blend's mainnet code | 25 tests | `cargo test -p harness --test all` |
 | 480 random signed keeper calls: 289 went through, 191 were refused, no value left the account | 1 test | same |
 | The keeper's decisions and signatures | 13 tests; the signature bytes match ones the Stellar host accepted | `cd keeper && npm test` |
 | Runs on public testnet | **not deployed yet**, so the page's challenge is empty until then | `cd keeper && npm run demo` |
@@ -91,7 +91,7 @@ sign with the keeper key                  └─ asks your smart account: is thi
 - **`keeper`** is the bot. `plan.ts` decides, without network or key. `keeper/web` is the
   page and `keeper/demo` the testnet script; both use the bot's own signing code.
 - **`tests/harness`** deploys all of Blend v2 on the Stellar test host.
-- **`wasm`** holds Blend's published contract files, with checksums.
+- **`wasm`** holds Blend's published contract files and our own built ones, with checksums.
 
 ## Who it is for
 

@@ -5,8 +5,8 @@
 //! Setup runs with mocked authorization. Every test then calls the pool with
 //! signed authorization entries only.
 
-use blend_guard::{BlendGuard, BlendGuardClient, WardenParams};
-use demo_oracle::{Asset, DemoOracle, DemoOracleClient};
+use blend_guard::{BlendGuardClient, WardenParams};
+use demo_oracle::{Asset, DemoOracleClient};
 use harness::{backstop, comet, emitter, pool, pool_factory};
 use soroban_sdk::{
     testutils::{Address as _, EnvTestConfig, Ledger as _},
@@ -14,7 +14,7 @@ use soroban_sdk::{
     vec, Address, BytesN, Env, IntoVal, Map, String, Val, Vec,
 };
 use stellar_accounts::smart_account::{ContextRuleType, Signer};
-use warden_account::{WardenAccount, WardenAccountClient};
+use warden_account::WardenAccountClient;
 
 use crate::signing::{invocation, scval, Auth, Key};
 
@@ -40,6 +40,11 @@ pub const USDC_CAP: i128 = 300 * ONE;
 pub const XLM_CAP: i128 = 500 * ONE;
 pub const COLLATERAL: i128 = 10_000 * ONE;
 pub const DEBT: i128 = 700 * ONE;
+
+// The files that get deployed, not the Rust source, so these tests cover the real thing.
+const GUARD_WASM: &[u8] = include_bytes!("../../../../wasm/blend_guard.wasm");
+const ACCOUNT_WASM: &[u8] = include_bytes!("../../../../wasm/warden_account.wasm");
+const ORACLE_WASM: &[u8] = include_bytes!("../../../../wasm/demo_oracle.wasm");
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Rule {
@@ -101,7 +106,7 @@ impl<'a> World<'a> {
         let (blnd, usdc, xlm) = (token(), token(), token());
         let (backstop, emitter, factory) = deploy_blend(&e, &admin, &blnd, &usdc);
 
-        let oracle = DemoOracleClient::new(&e, &e.register(DemoOracle, (admin.clone(),)));
+        let oracle = DemoOracleClient::new(&e, &e.register(ORACLE_WASM, (admin.clone(),)));
         oracle.set_price(&usdc, &ONE);
         oracle.set_price(&xlm, &0_1200000);
 
@@ -135,8 +140,8 @@ impl<'a> World<'a> {
         pool_client.submit(&lender, &lender, &lender, &vec![&e, request(SUPPLY, &usdc, 5_000 * ONE)]);
 
         let (owner, keeper) = (Key::new(&e, 1), Key::new(&e, 2));
-        let account = e.register(WardenAccount, (Signer::Delegated(owner.address.clone()),));
-        let guard = BlendGuardClient::new(&e, &e.register(BlendGuard, ()));
+        let account = e.register(ACCOUNT_WASM, (Signer::Delegated(owner.address.clone()),));
+        let guard = BlendGuardClient::new(&e, &e.register(GUARD_WASM, ()));
 
         StellarAssetClient::new(&e, &xlm).mint(&account, &(11_000 * ONE));
         StellarAssetClient::new(&e, &usdc).mint(&account, &(1_000 * ONE));

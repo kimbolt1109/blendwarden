@@ -13,6 +13,9 @@ jobs:
       - run: cargo test -- --nocapture
       - uses: stellar/stellar-cli@v30.0.1
       - run: stellar contract build
+      # The committed contract files could be older than the source, so test fresh ones too.
+      - run: cp target/wasm32v1-none/release/{blend_guard,warden_account,demo_oracle}.wasm wasm/
+      - run: cargo test -p harness --test all
       - uses: actions/upload-artifact@v4
         with:
           name: contracts

@@ -1,8 +1,12 @@
 /** What `npm run demo` records in deployments/testnet.json. */
 
+export type Contracts = Record<"pool" | "oracle" | "usdc" | "xlm" | "blendGuard", string>;
+
 export interface Loan {
   account: string;
-  ruleId: number;
+  /** Two rules for the same bot key: without and with BlendWarden. */
+  plainRule: number;
+  guardedRule: number;
 }
 
 export interface Step {
@@ -16,10 +20,9 @@ export interface Step {
 export interface Report {
   network: "testnet";
   createdAt: string;
-  contracts: Record<"pool" | "oracle" | "usdc" | "xlm" | "blendGuard", string>;
+  contracts: Contracts;
+  usdcIssuer: string;
   wasmSha256: Record<string, string>;
-  /** Same loan, same keeper key. Only the guard differs. */
-  loans: { unguarded: Loan; guarded: Loan; rescued: Loan };
-  thief: string;
+  loans: Loan[];
   steps: Step[];
 }

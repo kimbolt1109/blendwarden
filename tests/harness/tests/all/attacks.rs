@@ -221,3 +221,33 @@ fn the_owner_installs_the_guard_with_one_real_signature() {
     assert_eq!(w.guard.get_params(&w.account, &w.rule_w), Some(params));
     assert!(!w.keeper_submit_to(&w.thief, &[request(WITHDRAW_COLLATERAL, &w.xlm, ONE)]));
 }
+
+/// The guard is part of a rule, not of the account. Two rules for one key show the
+/// difference side by side, and that a leftover plain rule still leaves the door open.
+#[test]
+fn one_key_with_a_plain_rule_and_a_guarded_rule() {
+    let w = World::new(Rule::Guarded);
+    let e = &w.e;
+    let account = WardenAccountClient::new(e, &w.account);
+    let (kind, name) = (ContextRuleType::CallContract(w.pool.clone()), String::from_str(e, "Plain"));
+    let until = Some(e.ledger().sequence() + 40_000);
+    let signers = Vec::from_array(e, [Signer::Delegated(w.keeper.address.clone())]);
+    let none = soroban_sdk::Map::new(e);
+    let args = std::vec![
+        scval(e, kind.clone()),
+        scval(e, name.clone()),
+        scval(e, until),
+        scval(e, signers.clone()),
+        scval(e, none.clone())
+    ];
+    w.sign(&w.owner, 0, &w.account, "add_context_rule", args);
+    let plain = account.add_context_rule(&kind, &name, &until, &signers, &none).id;
+
+    let list = w.list(&[request(WITHDRAW_COLLATERAL, &w.xlm, ONE)]);
+    let steal_under = |rule_id: u32| {
+        w.sign(&w.keeper, rule_id, &w.pool, "submit_with_allowance", w.submit_args(&w.thief, &list));
+        w.pool_client.try_submit_with_allowance(&w.account, &w.account, &w.thief, &list).is_ok()
+    };
+    assert!(!steal_under(w.rule_w));
+    assert!(steal_under(plain));
+}

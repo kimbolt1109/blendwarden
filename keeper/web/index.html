@@ -3,31 +3,33 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>BlendWarden: here is the key, try to take the money</title>
-    <meta name="description" content="A bot key that can save a Blend loan on Stellar, and cannot take the money. Try it with the real key." />
+    <title>BlendWarden: try to rob your own loan</title>
+    <meta name="description" content="A bot key that can save a Blend loan on Stellar, and cannot take your money. Open a test loan and try to rob yourself." />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='5' cy='8' r='3.2' fill='none' stroke='%23c79a2b' stroke-width='2'/%3E%3Cpath d='M8 8h7v3M12 8v2' fill='none' stroke='%23c79a2b' stroke-width='2'/%3E%3C/svg%3E" />
     <script type="module" src="./src/main.ts"></script>
   </head>
   <body>
     <main>
       <header>
-        <h1>Here is the key to this loan. Try to take the money.</h1>
+        <h1>Give a bot the key to your loan. Then try to rob yourself.</h1>
         <p class="lead">
-          Someone lent 10,000 XLM on Blend, borrowed 700 USDC, and gave a bot this key so it can rescue the loan when
-          prices fall. Suppose the key leaks. What can a thief do with it?
+          A bot can rescue your Blend loan when prices fall, day or night. But it needs a key, and keys leak. This page
+          opens a loan on Stellar’s test network, where money has no value, and lets you be the thief.
         </p>
-        <p class="key"><span>Keeper’s secret key</span> <code id="key"></code></p>
-        <p class="aside">Published on purpose. It works on Stellar’s test network only, where money has no value.</p>
+        <button id="open" type="button" disabled>Open a test loan</button>
+        <p id="notice" class="notice" hidden></p>
+        <ol id="progress" aria-live="polite"></ol>
+        <p id="tag" class="key" hidden><span>The bot’s secret key, made in this tab a moment ago</span> <code id="key"></code></p>
       </header>
 
       <section aria-labelledby="try">
-        <h2 id="try">Same loan, same key, with and without BlendWarden</h2>
+        <h2 id="try">Same loan, same key, two rules</h2>
         <p>
-          Each button signs a real call with that key and asks the Stellar test network what would happen. The
-          network checks everything as if it were real, but this page never sends the call.
+          Your account can give one key different rules. The plain rule says “this key may call the Blend pool”. The
+          BlendWarden rule also looks inside each call. Every button signs a real call and asks the test network what
+          would happen. This page never sends those calls.
         </p>
-        <p id="notice" class="notice" hidden></p>
-        <div id="attempts"></div>
+        <div id="attempts"><p class="aside">Open a loan first. It takes about a minute.</p></div>
       </section>
 
       <section aria-labelledby="proof">
@@ -40,7 +42,7 @@
         <h2 id="yours">How far can XLM fall before your loan is in trouble?</h2>
         <p>
           Uses live prices from Blend’s “Fixed v2.1” pool on the main network. It only reads. Leave the address empty to
-          see the example loan from above.
+          see an example: 10,000 XLM lent, 700 USDC borrowed.
         </p>
         <form id="loan">
           <label>Your Stellar address <input name="address" autocomplete="off" spellcheck="false" placeholder="G… or C…" /></label>

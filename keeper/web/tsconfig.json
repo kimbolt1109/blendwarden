@@ -6,5 +6,5 @@
     "lib": ["ES2024", "DOM", "DOM.Iterable"],
     "types": ["vite/client"]
   },
-  "include": ["src", "../demo/attempts.ts", "../demo/report.ts", "../demo/keeper-key.ts"]
+  "include": ["src"]
 }
