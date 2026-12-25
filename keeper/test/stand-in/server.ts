@@ -212,11 +212,11 @@ function instanceOf(wasmHash: string | undefined, storage: Record<string, xdr.Sc
   return ScVal.scvContractInstance(new ScContractInstance({ executable, storage: entries }));
 }
 
-function outcomeOf({ failure }: Landed): string {
+function outcomeOf({ failure, ranOut }: Landed): string {
   const { InvokeHostFunctionResult, OperationResult, OperationResultTr, TransactionResultResult } = xdr;
   if (!failure) return resultOf(TransactionResultResult.txSuccess([]));
-  const trapped = OperationResultTr.invokeHostFunction(InvokeHostFunctionResult.invokeHostFunctionTrapped());
-  return resultOf(TransactionResultResult.txFailed([OperationResult.opInner(trapped)]));
+  const result = ranOut ? InvokeHostFunctionResult.invokeHostFunctionResourceLimitExceeded() : InvokeHostFunctionResult.invokeHostFunctionTrapped();
+  return resultOf(TransactionResultResult.txFailed([OperationResult.opInner(OperationResultTr.invokeHostFunction(result))]));
 }
 
 function resultOf(result: xdr.TransactionResultResult): string {

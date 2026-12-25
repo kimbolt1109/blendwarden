@@ -24,7 +24,9 @@ stellar contract fetch --id CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNNI
 sha256sum mainnet-pool.wasm wasm/pool.wasm
 ```
 
-## What the keeper can do
+## What the keeper's key can do for the loan
+
+The bot does 1, 2, 3, 4 and 7. The guard also lets the key do 5 and 6, which this bot leaves out.
 
 Every rescue ends with a closing request, which makes Blend check the health of the loan.
 [THREAT_MODEL.md](THREAT_MODEL.md) explains why.

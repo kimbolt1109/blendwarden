@@ -34,6 +34,8 @@ export interface Landed {
   envelope: string;
   value?: xdr.ScVal;
   failure?: Failure;
+  /** It failed because it used more than it had paid for, and not in a contract. */
+  ranOut?: boolean;
 }
 
 export interface Simulation {

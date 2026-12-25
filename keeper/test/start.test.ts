@@ -5,6 +5,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createInterface } from "node:readline";
 import { text } from "node:stream/consumers";
 import { setTimeout as sleep } from "node:timers/promises";
 import { after, before, test } from "node:test";
@@ -88,6 +89,21 @@ test("npm start -- --once: repays once, and has nothing to do the next time", as
   assert.equal(again.code, 0);
   assert.deepEqual([again.lines[0]!.decision, again.lines[0]!.status], ["healthy", "nothing_to_send"]);
   assert.equal(poolCalls(), before + 1);
+});
+
+test("npm start: goes on round after round, also after a fault", async () => {
+  const price = `${contracts.oracle} price ${contracts.xlm}`;
+  const usual = standIn.ledger.now.state.get(price);
+  const program = spawn(process.execPath, [`--env-file=${envFile}`, "src/main.ts"], { cwd: KEEPER, env: { INTERVAL_SECONDS: "1" } });
+  const seen: string[] = [];
+  for await (const line of createInterface(program.stdout)) {
+    const { decision } = JSON.parse(line) as Line;
+    if (decision !== seen.at(-1)) seen.push(decision);
+    if (seen.length === 3) break;
+    standIn.ledger.edit(price, seen.length === 1 ? 0n : usual);
+  }
+  program.kill();
+  assert.deepEqual(seen, ["healthy", "error", "healthy"]);
 });
 
 test("a bot whose node stands still says so and does not call the loan healthy", async () => {

@@ -110,11 +110,14 @@ test("verify notices a wrong record", async () => {
   // Another call that failed for the same reason does not prove anything about the theft.
   landed.set("f".repeat(64), { ...landed.get(rescue)!, failure: landed.get(failure)!.failure });
   assert.deepEqual(problems(await verify(withStep("A1", { hash: "f".repeat(64) }))), ["it is another call"]);
+  landed.set("e".repeat(64), { ...landed.get(failure)!, ranOut: true });
+  assert.deepEqual(problems(await verify(withStep("A1", { hash: "e".repeat(64) }))), ["it failed, but not in the contract call"]);
   assert.deepEqual(problems(await verify({ steps: report.steps.filter(({ id }) => id !== "A1") })), ["step A0 or A1 is missing"]);
   assert.deepEqual(problems(await verify(withStep("P1", { hash: failure }))), ["it failed"]);
   assert.deepEqual(problems(await verify(withStep("P1", { hash: "0".repeat(64) }))), ["the ledger has no such transaction"]);
   const otherGuard = { ...report.contracts, blendGuard: report.contracts.oracle };
   assert.deepEqual(problems(await verify({ contracts: otherGuard })), [`its code has the hash ${report.wasmSha256.demo_oracle}`]);
+  assert.deepEqual(problems(await verify({ contracts: { ...report.contracts, usdc: report.contracts.oracle } })), ["it is something else"]);
   assert.equal(problems(await verify({}, { ...readSums(), warden_account: "0" })).length, 2);
 });
 
@@ -167,6 +170,23 @@ test("a bot that starts again while its call is still on the way does not repay 
     assert.equal(poolCalls(), before + 1);
     assert.equal(plan(await second.snapshot(), thresholds).reason, "healthy");
   }
+});
+
+test("the bot reads each token's own factors and decimals, and does nothing without a price", async () => {
+  const { pool, oracle, xlm } = report.contracts;
+  const settings = readSettings(parseEnv(await openTrial(connect(standIn), report, () => {})));
+  const [reserves, price] = [`${pool} reserves`, `${oracle} price ${xlm}`];
+  const [usualReserves, usualPrice] = [reserves, price].map((key) => standIn.ledger.now.state.get(key));
+  const numbers = { c_factor: 7_500_000, l_factor: 8_000_000, decimals: 6 };
+  standIn.ledger.edit(reserves, (usualReserves as object[]).map((reserve) => ({ ...reserve, ...numbers })));
+  const { collateral, debt } = await chainOf(settings).snapshot();
+  standIn.ledger.edit(reserves, usualReserves);
+  assert.deepEqual([collateral[0]!.factor, debt[0]!.factor], [7_500_000n, 8_000_000n]);
+  assert.deepEqual([collateral[0]!.decimals, debt[0]!.decimals], [6, 6]);
+
+  standIn.ledger.edit(price, 0n);
+  await assert.rejects(chainOf(settings).snapshot(), /has no price/);
+  standIn.ledger.edit(price, usualPrice);
 });
 
 test("the bot sees what the pool can take and pay out, and gives up exactly where Blend would refuse", async () => {
