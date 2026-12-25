@@ -25,7 +25,7 @@ use crate::{
 };
 
 /// SHA-256 of "Test SDF Network ; September 2015".
-const TESTNET_ID: [u8; 32] = [
+pub const TESTNET_ID: [u8; 32] = [
     0xce, 0xe0, 0x30, 0x2d, 0x59, 0x84, 0x4d, 0x32, 0xbd, 0xca, 0x91, 0x5c, 0x82, 0x03, 0xdd, 0x44, 0xb3, 0x3f, 0xbb,
     0x7e, 0xdc, 0x19, 0x05, 0x1e, 0xa3, 0x7a, 0xbe, 0xdf, 0x28, 0xec, 0xd4, 0x72,
 ];
@@ -60,9 +60,9 @@ pub const COLLATERAL: i128 = 10_000 * ONE;
 pub const DEBT: i128 = 700 * ONE;
 
 // The files that get deployed, not the Rust source, so these tests cover the real thing.
-const GUARD_WASM: &[u8] = include_bytes!("../../../../wasm/blend_guard.wasm");
-const ACCOUNT_WASM: &[u8] = include_bytes!("../../../../wasm/warden_account.wasm");
-const ORACLE_WASM: &[u8] = include_bytes!("../../../../wasm/demo_oracle.wasm");
+pub const GUARD_WASM: &[u8] = include_bytes!("../../../../wasm/blend_guard.wasm");
+pub const ACCOUNT_WASM: &[u8] = include_bytes!("../../../../wasm/warden_account.wasm");
+pub const ORACLE_WASM: &[u8] = include_bytes!("../../../../wasm/demo_oracle.wasm");
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Rule {
@@ -89,11 +89,11 @@ pub struct World<'a> {
     pub guard: BlendGuardClient<'a>,
     pub rule_w: u32,
     pub backstop: backstop::Client<'a>,
-    emitter: emitter::Client<'a>,
-    nonce: std::cell::Cell<i64>,
+    pub emitter: emitter::Client<'a>,
+    pub nonce: std::cell::Cell<i64>,
 }
 
-fn reserve(index: u32, c_factor: u32, l_factor: u32) -> pool::ReserveConfig {
+pub fn reserve(index: u32, c_factor: u32, l_factor: u32) -> pool::ReserveConfig {
     pool::ReserveConfig {
         decimals: 7,
         c_factor,

@@ -99,7 +99,7 @@ export class Chain {
   }
 }
 
-/** Asks a contract something that needs no signature. */
+/** Asks a contract something that needs no signature. If it refuses, the error's cause has the contract's code. */
 export async function readContract(network: Network, contract: string, method: string, args: xdr.ScVal[] = []): Promise<unknown> {
   const nobody = new Account(StrKey.encodeEd25519PublicKey(new Uint8Array(32)), "0");
   const call = new TransactionBuilder(nobody, { fee: "100", networkPassphrase: network.passphrase })
@@ -108,8 +108,8 @@ export async function readContract(network: Network, contract: string, method: s
     .build();
   const simulation = await network.ask(() => network.server.simulateTransaction(call));
   if (!rpc.Api.isSimulationSuccess(simulation) || !simulation.result) {
-    const why = rpc.Api.isSimulationError(simulation) ? simulationTrouble(simulation).error : "no result";
-    throw new Error(`Could not read ${method} from ${short(contract)}: ${why}`);
+    const cause = rpc.Api.isSimulationError(simulation) ? simulationTrouble(simulation) : undefined;
+    throw new Error(`Could not read ${method} from ${short(contract)}: ${cause?.error ?? "no result"}`, { cause });
   }
   return scValToNative(simulation.result.retval);
 }

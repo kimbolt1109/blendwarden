@@ -49,7 +49,7 @@ Every rescue ends with a closing request, which makes Blend check the health of 
 | 9 | The guard itself refuses these: withdraw, borrow, flash loan, plain `submit`, a refund or rewards sent elsewhere, lending, filling auctions, a token not listed for the action, more than the limit, a cancel in another form, a closing request that is missing, doubled, moved or too large, a payment into the thief's own loan. The same signed calls go through under a plain rule. Blend refuses three more kinds on its own as well: an amount of zero, a negative amount, a token the pool does not know | `attacks::a1_` to `a4_`, `a6_` to `a8_`, `a11_` to `a14_`, `a18_`, `a20_` |
 | 10 | The guard refuses a call that nobody signed. A policy that forgets to check lets it through | `attacks::a15_send_a_call_nobody_signed` |
 | 11 | Other attempts never reach the guard, because the account or the network refuses them first: moving tokens directly, changing limits or rules, foreign, replayed and altered signatures, an expired rule | `attacks::a5_`, `a9_`, `a10_`, `a15_sign_with_another_key`, `a16_`, `a17_` |
-| 12 | One signature of the owner installs the guard, and one removes the keeper | `attacks::the_owner_installs_the_guard_with_one_real_signature`, `a10_` |
+| 12 | One signature of the owner adds the guarded rule, and one takes it away. The allowance for each token needs one more | `attacks::the_owner_installs_the_guard_with_one_real_signature`, `a10_` |
 | 13 | A closing request sent alone is allowed and harmless: 100 of them moved 0.00001 XLM from the loan into the account's own wallet | `attacks::a19_send_nothing_but_the_closing_request` |
 | 14 | In a price crash, pushing the owner's tokens into the lost loan brings a thief up to $162.75 under a plain rule (XLM at $0.05) and costs the owner $275.00. With BlendWarden, Blend refuses the same push with 1205 and nothing moves | `crash::a_push_into_a_crashed_loan_is_refused` |
 | 15 | USDC as collateral would bring him $190.97 at $0.05 and $136.50 at $0.04. The guard refuses it | `crash::adding_usdc_as_collateral_in_a_crash_is_refused` |
@@ -86,8 +86,10 @@ stellar contract invoke --id CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNN
 |---|---|---|
 | 26 | The TypeScript keeper signs exactly the bytes that the Stellar host accepted | `keeper/test/authorize.test.ts`, `vector::the_pool_accepts_the_entries_the_typescript_keeper_must_build` |
 | 27 | The keeper stays within balance, allowance and limits, and always ends its call with a closing request | `keeper/test/plan.test.ts`: 20,000 random loans |
-| 28 | It does not pass for a bot that could help when it cannot: it warns before its rule, allowance or fee money runs out, and `--once` ends with exit code 1 | `keeper/test/ready.test.ts`, `keeper/test/start.test.ts` |
-| 29 | A server that is a ledger behind does not stop the demo, and no fault makes a call land twice | `keeper/test/send.test.ts` |
+| 28 | It does not pass for a bot that could help when it cannot: it warns before its rule, allowance or fee money runs out. `--once` ends with exit code 1 when the loan needs help that the bot cannot give, and when the rule has ended | `keeper/test/ready.test.ts`, `keeper/test/start.test.ts` |
+| 29 | A server that is a ledger behind does not stop the demo, and none of the faults we tried makes a call land twice | `keeper/test/send.test.ts` |
+| 30 | The demo's deployment and both of its loans, with the same amounts and in the same order, work with Blend's mainnet code and stay within the network's limits on resources | `demo_run::the_first_loan_of_the_demo`, `demo_run::the_second_loan_of_the_demo` |
+| 31 | `npm run remove-guard` names the account's other rules that still have the same key, and says so if it could not look | `keeper/test/demo.test.ts` |
 
 ## Not claimed
 

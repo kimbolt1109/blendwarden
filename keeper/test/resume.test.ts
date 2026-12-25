@@ -48,6 +48,8 @@ async function continueFrom(line: RegExp): Promise<void> {
   standIn.stop();
   standIn = await StandIn.start(ledger.copy());
   writeFileSync(file, progress);
+  // The clock went on since that moment. A network would have closed a ledger by now.
+  passTime(2);
 }
 
 const sameAsUsual = (report: Report) => {
@@ -139,6 +141,12 @@ test("a node that keeps the reason to itself: the failed theft is recorded witho
   assert.equal(theft.outcome, "failed");
   assert.equal(theft.code, undefined);
   assert.match(theft.error!, /does not say why/);
+});
+
+test("a slow clock stops the demo before it sends anything", async () => {
+  standIn.breakWith((method) => (method === "getTransaction" ? { status: "NOT_FOUND", latestLedger: 5, latestLedgerCloseTime: String(Date.now() / 1000 + 600) } : undefined));
+  await assert.rejects(run(), /This computer's clock is 10 minutes slow/);
+  assert.deepEqual(standIn.ledger.applied, []);
 });
 
 test("a run cannot be continued with other contract files", async () => {

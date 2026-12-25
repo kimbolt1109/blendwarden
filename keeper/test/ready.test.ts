@@ -34,4 +34,6 @@ test("warns when less than one full call is left, and says what is short", () =>
 
 test("warns when the bot can hardly pay its fees", () => {
   assert.match(after({ feeMoney: 2n * ONE }).join(), /^The bot's key has 2 XLM left/);
+  assert.equal(after({ feeMoney: 9n * ONE }).length, 1, "too little to bring archived contracts back");
+  assert.deepEqual(after({ feeMoney: 10n * ONE }), []);
 });

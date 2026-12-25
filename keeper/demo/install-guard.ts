@@ -25,6 +25,7 @@ import { testNetwork } from "./testnet.ts";
 await run(async () => {
   const settings = await guardAccount(testNetwork(process.env.RPC_URL), process.env, console.log);
   console.log(`\nDone. Put these lines into keeper/.env, then start the bot with: npm start\n\n${settings}`);
-  console.log("The rule and the allowances end after about two months. The bot warns a week before. Run this again to renew them.");
-  console.log("If the bot's key may be stolen, take its rule away with: npm run remove-guard");
+  console.log("The rule and the allowances end after about two months. The bot warns a week before. To go on after that, run this");
+  console.log("again. It adds a new key with a new rule, and the old key keeps working until its rule ends or is taken away.");
+  console.log("To take a rule away, for example because its key may be stolen: npm run remove-guard");
 }, "The top of demo/install-guard.ts lists what it needs.");

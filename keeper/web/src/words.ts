@@ -108,7 +108,7 @@ export function attemptAnswer(
 
 /** How a recorded step of the demo ended. */
 export function stepAnswer({ part, outcome, error = "" }: Pick<Step, "part" | "outcome" | "error">): Said {
-  if (outcome === "sent") return part === "theft" ? say("bad", "Went through.", "The thief had the XLM.") : say("plain", "");
+  if (outcome === "sent") return part === "theft" ? say("bad", "Went through.", "The thief got the XLM.") : say("plain", "");
   if (outcome === "failed") return say("good", "Failed on the ledger.", closed(error));
   return say("good", "Refused before it was sent.", closed(error));
 }

@@ -25,7 +25,13 @@ type Forbidden = Call & { id: string; what: string; refusedWith: number };
 
 export async function runDemo(network: Network, progress: Progress, say: (line: string) => void): Promise<Report> {
   const step: RunStep = (what, work) => progress.step(what, (outbox) => work(new Testnet(network, outbox)));
-  const stepsOf = (part: string): RunStep => (what, work) => step(`${part}: ${what}`, work);
+  /** For the long way to the first theft: a line for each finished step shows that the demo gets ahead. */
+  const setUp: RunStep = async (what, work) => {
+    const result = await step(what, work);
+    say(`  ${what}`);
+    return result;
+  };
+  const stepsOf = (part: string): RunStep => (what, work) => setUp(`${part}: ${what}`, work);
   const steps: Step[] = [];
   const record = (entry: Step): void => {
     steps.push(entry);
@@ -34,18 +40,19 @@ export async function runDemo(network: Network, progress: Progress, say: (line: 
     if (entry.hash) say(`            https://stellar.expert/explorer/testnet/tx/${entry.hash}`);
   };
 
+  await network.awake();
   say("Making and funding throwaway keys");
-  const { admin, issuer, keeper, ownerOne, ownerTwo } = await makeKeys(step, ["admin", "issuer", "keeper", "ownerOne", "ownerTwo"]);
+  const { admin, issuer, keeper, ownerOne, ownerTwo } = await makeKeys(setUp, ["admin", "issuer", "keeper", "ownerOne", "ownerTwo"]);
 
   say("Uploading contract code");
-  const wasmSha256 = await uploadCode(step, admin);
+  const wasmSha256 = await uploadCode(setUp, admin);
 
   say("Deploying a Blend v2 pool");
-  const contracts = await deployPool(step, { admin, issuer, code: wasmSha256 });
+  const contracts = await deployPool(setUp, { admin, issuer, code: wasmSha256 });
   for (const [name, id] of Object.entries(contracts)) say(`  ${name} ${id}`);
 
   say("Opening two loans: 8,000 XLM lent, 560 USDC borrowed");
-  await step("Keeper accepts USDC", (net) => acceptUsdc(net, keeper, issuer.publicKey()));
+  await setUp("Keeper accepts USDC", (net) => acceptUsdc(net, keeper, issuer.publicKey()));
   const openBoth = async (part: string, owner: Keypair): Promise<Loan> => {
     const account = await openLoan(stepsOf(part), { owner, contracts, accountCode: wasmSha256.warden_account! });
     const setup: NewBot = { owner: ownerOf(account, owner), bot: keeper.publicKey(), ...contracts };

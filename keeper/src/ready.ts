@@ -15,8 +15,12 @@ export interface Readiness {
 const LEDGERS_PER_DAY = 17_280;
 const DAYS_AHEAD = 7;
 const XLM = 10_000_000;
-/** One XLM has to stay in an account. A call costs up to a few tenths of an XLM. */
-const LEAST_FEE_MONEY = 3 * XLM;
+/**
+ * One XLM has to stay in an account. A call costs a few hundredths of an XLM, but the first one
+ * after a long rest also pays to bring back the code that the network has archived. For the guard
+ * and the account that is about as much as uploading it: 4 XLM on the test network in December 2026.
+ */
+const LEAST_FEE_MONEY = 10 * XLM;
 
 export const isRuleOver = ({ ledger, ruleEnds }: Pick<Readiness, "ledger" | "ruleEnds">): boolean => ruleEnds !== null && ruleEnds < ledger;
 

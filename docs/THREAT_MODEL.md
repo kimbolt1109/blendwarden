@@ -145,7 +145,7 @@ call with a quarter of the debt, 175 USDC, is not enough.
 6. Give the rule an end date (A17). `npm run install-guard` sets one, about two months ahead,
    and the bot warns a week before.
 7. If the key may be stolen, remove the rule. One signature with your own key does it (A10):
-   `cd keeper && npm run remove-guard`.
+   `cd keeper && npm run remove-guard`. It also names other rules that have the same key.
 
 ## What we trust
 

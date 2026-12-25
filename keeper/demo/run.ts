@@ -1,6 +1,6 @@
 /**
  * Tells the whole story on Stellar's test network and writes deployments/testnet.json.
- * Takes a few minutes. If it stops, run it again and it continues where it stopped.
+ * Sends about 55 transactions, one after the other. If it stops, run it again and it continues where it stopped.
  *
  *   npm run demo
  */

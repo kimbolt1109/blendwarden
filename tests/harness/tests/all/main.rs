@@ -8,6 +8,7 @@ mod attacks;
 mod blend_facts;
 mod conservation;
 mod crash;
+mod demo_run;
 mod refusal;
 mod rescue;
 mod signing;

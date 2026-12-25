@@ -10,7 +10,7 @@ import { Keypair, Networks } from "@stellar/stellar-sdk";
 import { ONE } from "../demo/attempts.ts";
 import { type Check, checkCode, checkSteps, checkTheft } from "../demo/checks.ts";
 import { readSums } from "../demo/files.ts";
-import { type RunStep, openLoan } from "../demo/loan.ts";
+import { type RunStep, addPlainRule, openLoan, ownerOf } from "../demo/loan.ts";
 import { Progress } from "../demo/progress.ts";
 import type { Report } from "../demo/report.ts";
 import { runDemo } from "../demo/scenario.ts";
@@ -77,6 +77,11 @@ test("the bot rescues both loans", () => {
     "The XLM price falls from $0.120 to $0.105.",
     "The price falls to $0.095. Now anyone may start to liquidate the second loan.",
   ]);
+});
+
+test("the demo says each finished step, so that nobody takes the long setup for a standstill", () => {
+  const setup = said.slice(0, said.findIndex((line) => line.includes("A thief has")));
+  for (const what of ["Fund admin", "Upload pool", "Back the pool", "Loan 2: Bot key added with BlendWarden"]) assert.ok(setup.includes(`  ${what}`), what);
 });
 
 test("the report and the output hold no secret key", () => {
@@ -245,6 +250,10 @@ async function strangersAccount(): Promise<{ owner: Keypair; account: string }> 
   return { owner, account };
 }
 
+/** Installs the guard with a new key. Returns the number of its rule. */
+const newRule = async (env: Record<string, string>): Promise<number> =>
+  readSettings(parseEnv(await guardAccount(connect(standIn), env, () => {}))).target.ruleId;
+
 test("npm run install-guard: adds the rule, the limits and the allowances, and never shows the owner's key", async () => {
   const { pool, blendGuard, usdc, xlm } = report.contracts;
   const { owner, account } = await strangersAccount();
@@ -279,10 +288,41 @@ test("npm run remove-guard: the bot's key can do nothing any more, and the owner
   await assert.rejects(removeGuard(connect(standIn), { ...removal, RULE_ID: "7" }, () => {}), /\(3000\)/);
   const lines: string[] = [];
   await removeGuard(connect(standIn), { ...removal, RULE_ID: "1" }, (line) => lines.push(line));
-  assert.match(lines.join(), /Rule 1, "BlendWarden", is gone/);
+  assert.deepEqual(lines, ['Rule 1, "BlendWarden", is gone.', "Its key is in no other rule of this account."]);
   assert.doesNotMatch(lines.join(), SECRET_KEY);
   const refused = await chainOf(settings).submit(call);
   assert.equal(refused.status === "refused" && refused.code, 3000);
+});
+
+test("npm run remove-guard: names the other rules that still have the same key", async () => {
+  const { pool, blendGuard, usdc } = report.contracts;
+  const { owner, account } = await strangersAccount();
+  const env = { OWNER_SECRET: owner.secret(), ACCOUNT_ID: account, POOL_ID: pool, GUARD_ID: blendGuard, REPAY: `${usdc}:120` };
+  await removeGuard(connect(standIn), { ...env, RULE_ID: String(await newRule(env)) }, () => {});
+  const settings = readSettings(parseEnv(await guardAccount(connect(standIn), env, () => {})));
+  const step: RunStep = (_, work) => work(new Testnet(connect(standIn)));
+  const plain = await addPlainRule(step, { owner: ownerOf(account, owner), bot: settings.keeper.publicKey(), pool, blendGuard });
+  assert.deepEqual([settings.target.ruleId, plain], [2, 3], "rule 1 is gone, so there is a gap");
+
+  const lines: string[] = [];
+  await removeGuard(connect(standIn), { ...env, RULE_ID: "2" }, (line) => lines.push(line));
+  assert.match(lines[1]!, /^But its key is still in rule 3, "Plain", and can act there\./);
+});
+
+test("npm run remove-guard: does not call the key harmless when it could not look at the other rules", async () => {
+  const { pool, blendGuard, usdc } = report.contracts;
+  const { owner, account } = await strangersAccount();
+  const env = { OWNER_SECRET: owner.secret(), ACCOUNT_ID: account, POOL_ID: pool, GUARD_ID: blendGuard, REPAY: `${usdc}:120` };
+  await guardAccount(connect(standIn), env, () => {});
+  const lines: string[] = [];
+  let isGone = false;
+  standIn.breakWith((method) => (isGone && method === "simulateTransaction" ? { error: "no", latestLedger: 1_000_000 } : undefined));
+  const look = (line: string) => {
+    lines.push(line);
+    isGone = true;
+  };
+  await assert.rejects(removeGuard(connect(standIn), { ...env, RULE_ID: "1" }, look), /could not look at the account's other rules/);
+  assert.deepEqual(lines, ['Rule 1, "BlendWarden", is gone.']);
 });
 
 test("npm run install-guard: says what is missing or wrong before it changes anything", async () => {

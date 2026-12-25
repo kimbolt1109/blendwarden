@@ -379,6 +379,9 @@ const wardenAccount: Contract = {
     e.set(`rule ${context_rule_id}`, undefined);
   },
 
+  get_context_rules_count: (e) =>
+    Array.from({ length: e.get<number>("next rule") ?? 0 }, (_, id) => e.get<Rule>(`rule ${id}`)).filter(Boolean).length,
+
   __check_auth(e, { signature_payload, signatures, auth_contexts }: {
     signature_payload: Uint8Array;
     signatures: { context_rule_ids: number[]; signers: [Signer, Uint8Array][] };

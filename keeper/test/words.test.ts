@@ -162,7 +162,7 @@ test("an attempt: what helps the owner is good news when it passes, a theft is g
 
 test("a recorded step was sent, failed on the ledger, or was refused before it was sent", () => {
   const error = "BlendWarden: the money would leave the account (4206)";
-  assert.deepEqual(words.stepAnswer({ part: "theft", outcome: "sent" }), { tone: "bad", lead: "Went through.", rest: "The thief had the XLM." });
+  assert.deepEqual(words.stepAnswer({ part: "theft", outcome: "sent" }), { tone: "bad", lead: "Went through.", rest: "The thief got the XLM." });
   assert.deepEqual(words.stepAnswer({ part: "rescue", outcome: "sent" }), { tone: "plain", lead: "", rest: "" });
   assert.deepEqual(words.stepAnswer({ part: "theft", outcome: "failed", error }), {
     tone: "good",

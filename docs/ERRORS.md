@@ -4,9 +4,9 @@ A refused transaction carries a code that says who refused it and why.
 
 ## The guard: 4201 to 4214
 
-The guard checks a call in this order and stops at the first failure. It goes through
-4209 to 4212 for each request in the list, from the first to the last. 4214 comes at the
-very end.
+The guard stops at the first failure. It checks 4201 to 4206 in this order, then the length of the
+list (4208). Then it goes through the list from the first request to the last, and checks 4207 and
+4209 to 4212 for each. 4214 comes at the very end. 4213 only comes up when limits are saved.
 
 | Code | Name | The guard refused because |
 |---|---|---|

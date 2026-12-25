@@ -3,9 +3,11 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { Keypair, Networks, StrKey } from "@stellar/stellar-sdk";
 import { readContract } from "../src/chain.ts";
+import { messageOf } from "../src/errors.ts";
 import type { Network } from "../src/network.ts";
 import { SCALE, type Thresholds } from "../src/plan.ts";
 import { u32 } from "../src/scval.ts";
+import type { Refused } from "../src/send.ts";
 import { type Environment, USUAL_THRESHOLDS, required, wholeNumber, writeSettings } from "../src/settings.ts";
 import { type RunStep, type TokenLimit, demoLimits, installGuard, openLoan, ownerOf } from "./loan.ts";
 import type { Report } from "./report.ts";
@@ -45,16 +47,56 @@ export async function guardAccount(network: Network, env: Environment, say: Say)
   return writeSettings({ rpcUrl: network.url, target: { pool, account, guard, ruleId }, keeper: bot, thresholds: USUAL_THRESHOLDS });
 }
 
-/** Takes a bot's rule off a smart account. From then on its key can do nothing there. */
+/** Takes a bot's rule off a smart account, then says whether its key is in another rule too. */
 export async function removeGuard(network: Network, env: Environment, say: Say): Promise<void> {
   await onlyTestnet(network);
   const owner = readOwner(env);
   const id = wholeNumber("RULE_ID", required(env, "RULE_ID"), 0);
   if (id === owner.ruleId) throw new Error(`Rule ${id} is the rule that you sign under. Without it you could lose the account.`);
-  const { name } = (await readContract(network, owner.account, "get_context_rule", [u32(id)])) as { name: string };
+  const removed = (await readContract(network, owner.account, "get_context_rule", [u32(id)])) as Rule;
   const call = { contract: owner.account, functionName: "remove_context_rule", args: [u32(id)] };
   await new Testnet(network).invokeAs(owner, call);
-  say(`Rule ${id}, "${name}", is gone. Its key can do nothing on this account any more.`);
+  say(`Rule ${id}, "${removed.name}", is gone.`);
+  const others = await rulesWithKeyOf(removed, network, owner.account).catch((error: unknown) => {
+    throw new Error(`But we could not look at the account's other rules, and its key may be in one of them. ${messageOf(error)}`);
+  });
+  const names = others.map((rule) => `rule ${rule.id}, "${rule.name}"`).join(" and ");
+  say(others.length === 0
+    ? "Its key is in no other rule of this account."
+    : `But its key is still in ${names}, and can act there. If it may be stolen, take that away too.`);
+}
+
+interface Rule {
+  id: number;
+  name: string;
+  /** Such as ["Delegated", "G…"]. */
+  signers: unknown[][];
+}
+
+/** The account's error when it has no rule with that number. */
+const NO_SUCH_RULE = 3000;
+/** The numbers of removed rules are never used again, so there are gaps to skip. */
+const HIGHEST_RULE = 1_000;
+
+async function rulesWithKeyOf(removed: Rule, network: Network, account: string): Promise<Rule[]> {
+  const count = (await readContract(network, account, "get_context_rules_count")) as number;
+  const rules: Rule[] = [];
+  for (let id = 0; rules.length < count; id++) {
+    if (id > HIGHEST_RULE) throw new Error(`We found only ${rules.length} of its ${count} rules.`);
+    const rule = await readRule(network, account, id);
+    if (rule) rules.push(rule);
+  }
+  const keys = new Set(removed.signers.map(String));
+  return rules.filter(({ signers }) => signers.some((signer) => keys.has(String(signer))));
+}
+
+async function readRule(network: Network, account: string, id: number): Promise<Rule | undefined> {
+  try {
+    return (await readContract(network, account, "get_context_rule", [u32(id)])) as Rule;
+  } catch (error) {
+    if (((error as Error).cause as Partial<Refused> | undefined)?.code === NO_SUCH_RULE) return undefined;
+    throw error;
+  }
 }
 
 async function onlyTestnet(network: Network): Promise<void> {
