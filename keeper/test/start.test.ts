@@ -106,14 +106,16 @@ test("npm start: goes on round after round, also after a fault", async () => {
   assert.deepEqual(seen, ["healthy", "error", "healthy"]);
 });
 
-test("a bot whose node stands still says so and does not call the loan healthy", async () => {
+test("a bot whose node stands still, or whose clock is slow, says so and does not call the loan healthy", async () => {
   const { sequence: latestLedger, closeTime } = standIn.ledger.now;
-  const times = { latestLedgerCloseTime: String(closeTime - 600), oldestLedgerCloseTime: "0" };
-  standIn.breakWith((method) => (method === "getTransaction" ? { status: "NOT_FOUND", latestLedger, oldestLedger: 1, ...times } : undefined));
-  const { lines, code } = await start(["--once"]);
-  standIn.breakWith(() => undefined);
-  assert.equal(code, 1);
-  assert.deepEqual(lines.map(({ decision, error }) => [decision, /gets no new ledgers/.test(error)]), [["error", true]]);
+  for (const [seconds, words] of [[-600, /gets no new ledgers/], [600, /clock is 10 minutes slow/]] as const) {
+    const times = { latestLedgerCloseTime: String(closeTime + seconds), oldestLedgerCloseTime: "0" };
+    standIn.breakWith((method) => (method === "getTransaction" ? { status: "NOT_FOUND", latestLedger, oldestLedger: 1, ...times } : undefined));
+    const { lines, code } = await start(["--once"]);
+    standIn.breakWith(() => undefined);
+    assert.equal(code, 1);
+    assert.deepEqual(lines.map(({ decision, error }) => [decision, words.test(error)]), [["error", true]]);
+  }
 });
 
 test("in a crash that its limits cannot make good, the bot sends nothing and says what is missing", async () => {

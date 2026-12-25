@@ -50,7 +50,8 @@ export class Network {
   }
 
   /**
-   * Throws when the node gets no new ledgers: it still answers, but with old prices.
+   * Throws when the node gets no new ledgers: it still answers, but with old prices. Throws
+   * too when this computer's clock is slow, because then every call is too old when it arrives.
    * The question about a transaction that does not exist has the shortest answer with a time in it.
    */
   async awake(): Promise<void> {
@@ -59,6 +60,7 @@ export class Network {
     if (age > OLDEST_NEWS_SECONDS) {
       throw new Error(`${new URL(this.url).host} gets no new ledgers. Its newest one is ${Math.round(age / 60)} minutes old, or this computer's clock is wrong.`);
     }
+    if (age < -OLDEST_NEWS_SECONDS) throw new Error(`This computer's clock is ${Math.round(-age / 60)} minutes slow. Set it right first.`);
     this.notBefore(latestLedger);
   }
 

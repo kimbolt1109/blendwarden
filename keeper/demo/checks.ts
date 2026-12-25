@@ -13,7 +13,7 @@ export interface Check {
   unknown?: string;
 }
 
-/** What Horizon knows about a transaction. It never forgets one. */
+/** What Horizon knows about a transaction. */
 interface Found {
   successful: boolean;
   result_xdr: string;
@@ -21,6 +21,7 @@ interface Found {
 }
 
 const TRIES = 5;
+const ANSWER_WITHIN_MS = 20_000;
 
 /** Every step that is said to be on the ledger, and whether it ended there as recorded. */
 export function checkSteps({ steps }: Report, horizon: string, network: Network): Promise<Check[]> {
@@ -95,7 +96,7 @@ async function lookUp(hash: string | undefined, horizon: string, { pause }: Netw
   for (let left = TRIES; left > 0; left--) {
     if (why) await pause();
     try {
-      const response = await fetch(`${horizon}/transactions/${hash}`);
+      const response = await fetch(`${horizon}/transactions/${hash}`, { signal: AbortSignal.timeout(ANSWER_WITHIN_MS) });
       if (response.ok) return (await response.json()) as Found;
       if (response.status === 404) return undefined;
       why = `status ${response.status}`;
