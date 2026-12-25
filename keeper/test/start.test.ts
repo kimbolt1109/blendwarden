@@ -1,0 +1,116 @@
+/** Starts the bot as a program of its own, as "npm start" does, against the stand-in with a real clock. */
+
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { text } from "node:stream/consumers";
+import { setTimeout as sleep } from "node:timers/promises";
+import { after, before, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { Networks } from "@stellar/stellar-sdk";
+import { deployPool, makeKeys, uploadCode } from "../demo/deploy.ts";
+import type { RunStep } from "../demo/loan.ts";
+import type { Contracts } from "../demo/report.ts";
+import { openTrial } from "../demo/setup.ts";
+import { Testnet } from "../demo/testnet.ts";
+import { Network } from "../src/network.ts";
+import { REQUEST } from "../src/plan.ts";
+import { Ledger } from "./stand-in/ledger.ts";
+import { StandIn } from "./stand-in/server.ts";
+
+const KEEPER = fileURLToPath(new URL("..", import.meta.url));
+const folder = mkdtempSync(join(tmpdir(), "blendwarden-"));
+const envFile = join(folder, ".env");
+let standIn: StandIn;
+let contracts: Contracts;
+let secret: string;
+
+before(async () => {
+  standIn = await StandIn.start(new Ledger(50));
+  const network = new Network(standIn.url, Networks.TESTNET, () => sleep(20));
+  const step: RunStep = (_, work) => work(new Testnet(network));
+  const { admin, issuer } = await makeKeys(step, ["admin", "issuer"]);
+  const code = await uploadCode(step, admin);
+  contracts = await deployPool(step, { admin, issuer, code });
+  const settings = await openTrial(network, { contracts, wasmSha256: code }, () => {});
+  secret = /^KEEPER_SECRET=(\w+)$/m.exec(settings)![1]!;
+  writeFileSync(envFile, settings);
+});
+after(() => {
+  standIn.stop();
+  rmSync(folder, { recursive: true });
+});
+
+/** One line of the bot's output, as far as these tests look at it. */
+interface Line {
+  decision: string;
+  status: string;
+  healthBefore: number;
+  healthExpected: number;
+  requests: { request_type: number }[];
+  missingToRepay: { token: string; amount: string }[];
+}
+
+/** What the program printed, and its exit code. */
+async function start(flags: string[], file = envFile): Promise<{ lines: Line[]; errors: string; code: number }> {
+  const { SystemRoot = "" } = process.env;
+  const program = spawn(process.execPath, [`--env-file-if-exists=${file}`, "src/main.ts", ...flags], { cwd: KEEPER, env: { SystemRoot } });
+  const ended = new Promise<number>((done) => program.on("close", done));
+  const [output, errors, code] = await Promise.all([text(program.stdout), text(program.stderr), ended]);
+  assert.ok(!`${output}${errors}`.includes(secret), "the bot printed its key");
+  return { lines: output.trim().split("\n").filter(Boolean).map((line) => JSON.parse(line)), errors, code };
+}
+const poolCalls = () => standIn.ledger.applied.filter((call) => call === "pool.submit_with_allowance").length;
+
+test("npm start -- --once --dry-run: decides and sends nothing", async () => {
+  const before = poolCalls();
+  const { lines, code } = await start(["--once", "--dry-run"]);
+  assert.equal(code, 0);
+  assert.deepEqual(lines.map(({ decision, status }) => [decision, status]), [["repay", "dry_run"]]);
+  assert.equal(poolCalls(), before);
+});
+
+test("npm start -- --once: repays once, and has nothing to do the next time", async () => {
+  const before = poolCalls();
+  const { lines, code } = await start(["--once"]);
+  assert.equal(code, 0);
+  const { status, decision, healthBefore, healthExpected, requests } = lines[0]!;
+  assert.deepEqual([status, decision], ["sent", "repay"]);
+  assert.ok(healthBefore < 1.25 && healthExpected >= 1.35);
+  assert.deepEqual(requests.map((r) => r.request_type), [REQUEST.repay, REQUEST.withdrawCollateral]);
+  assert.equal(poolCalls(), before + 1);
+
+  const again = await start(["--once"]);
+  assert.equal(again.code, 0);
+  assert.deepEqual([again.lines[0]!.decision, again.lines[0]!.status], ["healthy", "nothing_to_send"]);
+  assert.equal(poolCalls(), before + 1);
+});
+
+test("in a crash that its limits cannot make good, the bot sends nothing and says what is missing", async () => {
+  const before = poolCalls();
+  standIn.ledger.edit(`${contracts.oracle} price ${contracts.xlm}`, 400_000n);
+  const { lines, code } = await start(["--once"]);
+  assert.equal(code, 0);
+  assert.deepEqual([lines[0]!.decision, lines[0]!.status], ["budget_too_small", "nothing_to_send"]);
+  const [missing] = lines[0]!.missingToRepay;
+  assert.equal(missing!.token, contracts.usdc);
+  assert.match(missing!.amount, /^\d+\.\d{7}$/);
+  assert.equal(poolCalls(), before);
+});
+
+test("without its settings, the bot says what is missing", async () => {
+  const { lines, errors, code } = await start(["--once"], join(folder, "no-such-file"));
+  assert.equal(code, 1);
+  assert.deepEqual(lines, []);
+  assert.match(errors, /POOL_ID is not set[^]*npm run try/);
+});
+
+test("on mainnet, the bot only decides", async () => {
+  const file = join(folder, "mainnet.env");
+  writeFileSync(file, `NETWORK=mainnet\nPOOL_ID=C\nACCOUNT_ID=C\nGUARD_ID=C\nRULE_ID=1\nKEEPER_SECRET=${secret}\n`);
+  const { errors, code } = await start(["--once"], file);
+  assert.equal(code, 1);
+  assert.match(errors, /On mainnet it only runs with --dry-run/);
+});

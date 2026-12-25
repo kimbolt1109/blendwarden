@@ -8,7 +8,9 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "start": "node src/main.ts",
+    "start": "node --env-file-if-exists=.env src/main.ts",
+    "try": "node demo/try.ts",
+    "install-guard": "node demo/install-guard.ts",
     "demo": "node demo/run.ts",
     "verify": "node demo/verify.ts",
     "web": "vite web",

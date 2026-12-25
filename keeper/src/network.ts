@@ -1,0 +1,72 @@
+/** A connection to a Stellar RPC server that asks again until it gets an answer it can use. */
+
+import { Keypair, rpc, xdr } from "@stellar/stellar-sdk";
+import { messageOf } from "./errors.ts";
+
+const TRIES = 15;
+const PAUSE_MS = 2_000;
+const ANSWER_WITHIN_MS = 20_000;
+
+export class Network {
+  readonly url: string;
+  readonly passphrase: string;
+  readonly server: rpc.Server;
+  /** The same connection in the words of Blend's SDK, which opens its own. */
+  readonly blend: { rpc: string; passphrase: string; opts: rpc.Server.Options };
+  /** Waits a moment before the next question. */
+  readonly pause: () => Promise<void>;
+  private oldest = 0;
+
+  constructor(url: string, passphrase: string, pause = (): Promise<void> => new Promise((done) => setTimeout(done, PAUSE_MS))) {
+    const isLocal = ["localhost", "127.0.0.1"].includes(new URL(url).hostname);
+    const opts = { allowHttp: isLocal, timeout: ANSWER_WITHIN_MS };
+    this.url = url;
+    this.passphrase = passphrase;
+    this.server = new rpc.Server(url, opts);
+    this.blend = { rpc: url, passphrase, opts };
+    this.pause = pause;
+  }
+
+  /** From now on, a node that is behind this ledger is asked again. It would tell us old news. */
+  notBefore(ledger: number): void {
+    this.oldest = Math.max(this.oldest, ledger);
+  }
+
+  async ask<T extends { latestLedger: number }>(question: () => Promise<T>): Promise<T> {
+    let why = "";
+    for (let left = TRIES; left > 0; left--) {
+      if (why) await this.pause();
+      try {
+        const answer = await question();
+        if (answer.latestLedger >= this.oldest) return answer;
+        why = `it is at ledger ${answer.latestLedger}, and we need ${this.oldest}`;
+      } catch (error) {
+        why = messageOf(error);
+      }
+    }
+    throw new Error(`No usable answer from ${new URL(this.url).host}: ${why}`);
+  }
+
+  async ledger(): Promise<number> {
+    return (await this.ask(() => this.server.getHealth())).latestLedger;
+  }
+
+  async entry(key: xdr.LedgerKey): Promise<xdr.LedgerEntryData | undefined> {
+    const { entries } = await this.ask(() => this.server.getLedgerEntries(key));
+    return entries[0]?.val;
+  }
+
+  /**
+   * The number of the account's last transaction, or undefined when there is no such
+   * account. The SDK's getAccount says "not found" about every network fault too.
+   */
+  async sequence(id: string): Promise<string | undefined> {
+    const accountId = Keypair.fromPublicKey(id).xdrAccountId();
+    const key = xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId }));
+    const { entries, latestLedger } = await this.ask(() => this.server.getLedgerEntries(key));
+    // Whatever is read next has to include the transactions counted here.
+    this.notBefore(latestLedger);
+    const found = entries[0]?.val;
+    return found?.type === "account" ? found.account.seqNum.toString() : undefined;
+  }
+}

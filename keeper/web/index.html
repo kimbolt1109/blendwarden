@@ -4,22 +4,25 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>BlendWarden: try to rob your own loan</title>
-    <meta name="description" content="A bot key that can save a Blend loan on Stellar, and cannot take your money. Open a test loan and try to rob yourself." />
+    <meta name="description" content="A bot's key for a Blend loan on Stellar. It can repay, add collateral and cancel a liquidation. It cannot withdraw, borrow or send tokens. Open a test loan and try to steal with it." />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='5' cy='8' r='3.2' fill='none' stroke='%23c79a2b' stroke-width='2'/%3E%3Cpath d='M8 8h7v3M12 8v2' fill='none' stroke='%23c79a2b' stroke-width='2'/%3E%3C/svg%3E" />
     <script type="module" src="./src/main.ts"></script>
   </head>
   <body>
     <main>
       <header>
-        <h1>Give a bot the key to your loan. Then try to rob yourself.</h1>
+        <h1>Give a bot a key to your loan. Then try to steal with it.</h1>
         <p class="lead">
-          A bot can rescue your Blend loan when prices fall, day or night. But it needs a key, and keys leak. This page
-          opens a loan on Stellar’s test network, where money has no value, and lets you be the thief.
+          A bot can rescue your Blend loan when prices fall, day or night. But it needs a key, and keys leak. With
+          BlendWarden the key can repay, add collateral and cancel a liquidation. It cannot withdraw, borrow or send
+          tokens.
         </p>
-        <button id="open" type="button" disabled>Open a test loan</button>
+        <p>This page opens a loan on Stellar’s test network, where money has no value, and lets you be the thief.</p>
+        <button id="open" type="button" hidden>Open a test loan</button>
         <p id="notice" class="notice" hidden></p>
         <ol id="progress" aria-live="polite"></ol>
-        <p id="tag" class="key" hidden><span>The bot’s secret key, made in this tab a moment ago</span> <code id="key"></code></p>
+        <p id="stopped" class="bad" role="status"></p>
+        <p id="tag" class="key" tabindex="-1" hidden><span>The bot’s secret key, made in this tab a moment ago</span> <code id="key"></code></p>
       </header>
 
       <section aria-labelledby="try">
@@ -27,14 +30,54 @@
         <p>
           Your account can give one key different rules. The plain rule says “this key may call the Blend pool”. The
           BlendWarden rule also looks inside each call. Every button signs a real call and asks the test network what
-          would happen. This page never sends those calls.
+          would happen. These calls are never sent.
+        </p>
+        <p>
+          The guard cannot ask Blend whether the loan is healthy, so it makes Blend answer. Every call must end by
+          cancelling a liquidation, or by moving 0.0000001 of a token from the loan to your own account, the only
+          withdrawal the key can make. At that point Blend refuses the whole call if the loan is not healthy.
         </p>
         <div id="attempts"><p class="aside">Open a loan first. It takes about a minute.</p></div>
+        <p id="said" class="unseen" role="status"></p>
+        <p id="risk" hidden>
+          One risk stays. If the price crashes later, tokens that the key moved into the loan can still end up with
+          whoever liquidates it. The most you can lose that way is what you allow the pool to take, <span id="most"></span>
+          here.
+        </p>
       </section>
 
-      <section aria-labelledby="proof">
-        <h2 id="proof">What the key is for</h2>
-        <p>These calls were sent for real. Each one links to its record on the test network.</p>
+      <section id="rescue" aria-labelledby="job" hidden>
+        <h2 id="job">Now let the bot do its job</h2>
+        <p>
+          This runs the bot’s own code in this tab, with the same key. You cannot move the price of XLM here, so move
+          the bot’s limit instead. A new test loan has a health of about 1.22, and below 1.00 anyone can liquidate it.
+        </p>
+        <label for="trigger">The bot acts when health falls below <output id="trigger-text" for="trigger"></output></label>
+        <input id="trigger" type="range" min="105" max="200" step="5" value="130" aria-describedby="aim" />
+        <p id="aim"></p>
+        <button id="run" type="button">Run the bot once</button>
+        <div id="report" role="status"></div>
+      </section>
+
+      <section id="settings" aria-labelledby="go-on" hidden>
+        <h2 id="go-on">Go on with the real bot</h2>
+        <p>
+          The same loan works outside this page. In a copy of the project, save these settings as <code>keeper/.env</code>.
+          Then run <code>npm install</code> and <code>npm start</code> in <code>keeper</code>. These are throwaway test
+          keys. Close this tab without copying them and they are gone.
+        </p>
+        <dl id="places"></dl>
+        <pre id="env" tabindex="0" aria-label="Settings for keeper/.env"></pre>
+        <button id="copy" type="button">Copy the settings</button>
+        <p id="copied" role="status"></p>
+      </section>
+
+      <section id="record" aria-labelledby="proof">
+        <h2 id="proof">What happened when we tried it</h2>
+        <p>
+          We ran the whole story on the test network, with two loans. Whatever was sent links to its record. The other
+          attempts were refused before they could be sent.
+        </p>
         <ol id="steps"></ol>
       </section>
 

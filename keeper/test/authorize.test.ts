@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { Keypair, Networks, xdr } from "@stellar/stellar-sdk";
 import { authorize, freshNonces } from "../src/authorize.ts";
 import { requestsToScVal } from "../src/chain.ts";
-import { explain } from "../src/send.ts";
+import { oneUnitBack } from "../src/plan.ts";
 
 /** Written by the Rust test `vector`, after the pool accepted these entries. */
 const accepted = JSON.parse(readFileSync(new URL("accepted-entries.json", import.meta.url), "utf8"));
@@ -26,7 +26,7 @@ test("builds the same entries, byte for byte, that the Stellar host accepted", (
 });
 
 test("encodes requests the way the pool reads them", () => {
-  const encoded = requestsToScVal([{ request_type: 5, address: accepted.usdc, amount: 1_100_000_000n }]);
+  const encoded = requestsToScVal([{ request_type: 5, address: accepted.usdc, amount: 1_100_000_000n }, oneUnitBack(accepted.xlm)]);
   assert.equal(Buffer.from(encoded.toXDR()).toString("hex"), accepted.args[3]);
 });
 
@@ -35,9 +35,4 @@ test("nonces are positive and differ", () => {
     const [a, b] = freshNonces();
     assert.ok(a >= 0n && b >= 0n && a !== b && a < 2n ** 63n && b < 2n ** 63n);
   }
-});
-
-test("explains contract errors in one line", () => {
-  assert.match(explain("HostError: Error(Contract, #1212)\n\nEvent log"), /auction is in progress/);
-  assert.equal(explain("HostError: Error(Contract, #77)"), "contract error 77");
 });

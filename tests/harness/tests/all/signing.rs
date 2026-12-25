@@ -7,7 +7,6 @@ use ed25519_dalek::{Signer as _, SigningKey};
 use soroban_sdk::{
     map,
     testutils::Ledger as _,
-    vec,
     xdr::{
         AccountEntry, AccountEntryExt, AccountId, Hash, HashIdPreimage, HashIdPreimageSorobanAuthorization,
         InvokeContractArgs, LedgerEntry, LedgerEntryData, LedgerEntryExt, LedgerKey, LedgerKeyAccount, Limits,
@@ -15,7 +14,7 @@ use soroban_sdk::{
         SorobanAuthorizationEntry, SorobanAuthorizedFunction, SorobanAuthorizedInvocation, SorobanCredentials,
         Thresholds, Uint256, VecM, WriteXdr,
     },
-    Address, Bytes, BytesN, Env, IntoVal, Map, TryFromVal, Val,
+    Address, Bytes, BytesN, Env, IntoVal, Map, TryFromVal, Val, Vec,
 };
 use stellar_accounts::smart_account::{AuthDigestPreimage, AuthPayload, Signer};
 
@@ -51,6 +50,11 @@ impl Key {
         e.host().add_ledger_entry(&Rc::new(key), &Rc::new(entry), None).unwrap();
         let address = Address::try_from_val(e, &ScAddress::Account(id)).unwrap();
         Key { secret, address }
+    }
+
+    /// This key's own yes to a call, for its own address.
+    pub fn authorize(&self, e: &Env, nonce: i64, root: SorobanAuthorizedInvocation) -> SorobanAuthorizationEntry {
+        entry(&self.address, nonce, self.sign(&payload(e, nonce, &root)), root)
     }
 
     /// The signature shape the network checks for a classic account:
@@ -111,11 +115,12 @@ fn entry(
     }
 }
 
-/// Authorizes `root` for `account` under context rule `rule_id`. `signer = None`
-/// sends no signature at all; `signed_by` lets a test sign with the wrong key.
+/// Authorizes `root` for `account`. `signer = None` sends no signature at all;
+/// `signed_by` lets a test sign with the wrong key.
 pub struct Auth<'k> {
     pub account: Address,
-    pub rule_id: u32,
+    /// One context rule for each call in the signed tree, the root first.
+    pub rule_ids: std::vec::Vec<u32>,
     pub signer: Option<&'k Key>,
     pub signed_by: Option<&'k Key>,
 }
@@ -131,7 +136,7 @@ impl Auth<'_> {
         nonce: i64,
         root: SorobanAuthorizedInvocation,
     ) -> std::vec::Vec<SorobanAuthorizationEntry> {
-        let rule_ids = vec![e, self.rule_id];
+        let rule_ids = Vec::from_slice(e, &self.rule_ids);
         let signers = match self.signer {
             Some(key) => map![e, (Signer::Delegated(key.address.clone()), Bytes::new(e))],
             None => Map::new(e),

@@ -17,17 +17,18 @@ const FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../keeper/test/accep
 #[test]
 fn the_pool_accepts_the_entries_the_typescript_keeper_must_build() {
     let w = World::new(Rule::Guarded);
-    let list = w.list(&[request(REPAY, &w.usdc, 110 * ONE)]);
+    let list = w.list(&[request(REPAY, &w.usdc, 110 * ONE), w.closing()]);
     let args = w.submit_args(&w.account, &list);
     let nonce = w.next_nonce();
-    let auth = Auth { account: w.account.clone(), rule_id: w.rule_w, signer: Some(&w.keeper), signed_by: None };
+    let auth =
+        Auth { account: w.account.clone(), rule_ids: std::vec![w.rule_w], signer: Some(&w.keeper), signed_by: None };
     let entries = auth.entries(&w.e, nonce, invocation(&w.pool, "submit_with_allowance", args.clone()));
     w.e.set_auths(&entries);
     w.pool_client.submit_with_allowance(&w.account, &w.account, &w.account, &list);
 
     let vector = format!(
-        "{{\n  \"account\": \"{}\",\n  \"pool\": \"{}\",\n  \"usdc\": \"{}\",\n  \"ruleId\": {},\n  \"keeperSeedByte\": 2,\n  \"nonce\": {nonce},\n  \"expirationLedger\": {EXPIRATION_LEDGER},\n  \"args\": {},\n  \"entries\": {}\n}}\n",
-        text(&w.account), text(&w.pool), text(&w.usdc), w.rule_w, hex_list(&args), hex_list(&entries),
+        "{{\n  \"account\": \"{}\",\n  \"pool\": \"{}\",\n  \"usdc\": \"{}\",\n  \"xlm\": \"{}\",\n  \"ruleId\": {},\n  \"keeperSeedByte\": 2,\n  \"nonce\": {nonce},\n  \"expirationLedger\": {EXPIRATION_LEDGER},\n  \"args\": {},\n  \"entries\": {}\n}}\n",
+        text(&w.account), text(&w.pool), text(&w.usdc), text(&w.xlm), w.rule_w, hex_list(&args), hex_list(&entries),
     );
     if std::env::var_os("UPDATE_VECTOR").is_some() {
         std::fs::write(FILE, &vector).unwrap();

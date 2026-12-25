@@ -1,29 +1,32 @@
 /**
- * Looks up every transaction the demo recorded on public testnet and checks that it
- * succeeded. Needs no key.
+ * Compares deployments/testnet.json with the test network: what every recorded
+ * transaction did, why the theft failed, and which code every contract runs. Needs no key.
  *
  *   npm run verify
  */
 
-import { readFileSync } from "node:fs";
-import type { Report } from "./report.ts";
+import { checkCode, checkSteps, checkTheft } from "./checks.ts";
+import { readReport, readSums, run } from "./files.ts";
+import { testNetwork } from "./testnet.ts";
 
-const HORIZON = process.env.HORIZON_URL ?? "https://horizon-testnet.stellar.org";
-const report = JSON.parse(
-  readFileSync(new URL("../../deployments/testnet.json", import.meta.url), "utf8"),
-) as Report;
+const HORIZON = "https://horizon-testnet.stellar.org";
 
-let failed = 0;
-for (const step of report.steps) {
-  if (!step.hash) {
-    console.log(`  --  ${step.id.padEnd(4)} ${step.what}: ${step.error} (refused before it reached the ledger)`);
-    continue;
+await run(async () => {
+  const report = readReport();
+  const network = testNetwork(process.env.RPC_URL);
+  const horizon = process.env.HORIZON_URL ?? HORIZON;
+  const steps = await checkSteps(report, horizon, network);
+  const theft = await checkTheft(report, horizon, network);
+  const contracts = await checkCode(report, readSums(), network);
+  const all = [...steps, ...theft, ...contracts];
+  for (const { what, problem, unknown } of all) {
+    const [verdict, why] = problem ? ["FAIL", problem] : unknown ? ["  --", unknown] : ["PASS", ""];
+    console.log(`${verdict}  ${what}${why && `: ${why}`}`);
   }
-  const response = await fetch(`${HORIZON}/transactions/${step.hash}`);
-  const found = response.ok ? ((await response.json()) as { successful: boolean }) : undefined;
-  const pass = found?.successful === true;
-  if (!pass) failed++;
-  console.log(`${pass ? "PASS" : "FAIL"}  ${step.id.padEnd(4)} ${step.what}  ${step.hash}`);
-}
-console.log(failed === 0 ? "Every recorded transaction succeeded on testnet." : `${failed} did not match.`);
-process.exitCode = failed === 0 ? 0 : 1;
+  for (const { outcome, what, error } of report.steps) {
+    if (outcome === "refused") console.log(`  --  ${what}: ${error}. Refused in the simulation, so it is not on the ledger.`);
+  }
+  const wrong = all.filter(({ problem }) => problem).length;
+  if (wrong > 0) throw new Error(`${wrong} of ${all.length} checks failed.`);
+  console.log(`\nAll as recorded: ${steps.length} transactions and the code of ${contracts.length} contracts.`);
+});

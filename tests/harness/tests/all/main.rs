@@ -7,6 +7,8 @@
 mod attacks;
 mod blend_facts;
 mod conservation;
+mod crash;
+mod refusal;
 mod rescue;
 mod signing;
 mod vector;

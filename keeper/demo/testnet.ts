@@ -1,70 +1,156 @@
-/** Sends transactions to Stellar's test network and stops at the first one that fails. */
+/** Gets transactions onto Stellar's test network, for the scripts and for the web page. */
 
-import { Address, type Keypair, Networks, Operation, TransactionBuilder, hash, rpc, xdr } from "@stellar/stellar-sdk";
-import type { CallToAuthorize } from "../src/authorize.ts";
-import { type Refused, type SendResult, type Simulated, signedCall, simulate, simulateAndSend } from "../src/send.ts";
+import {
+  Address,
+  type Keypair,
+  Networks,
+  Operation,
+  TransactionBuilder,
+  hash,
+  scValToNative,
+  xdr,
+} from "@stellar/stellar-sdk";
+import { type CallToAuthorize, freshNonces } from "../src/authorize.ts";
+import { messageOf } from "../src/errors.ts";
+import { Network } from "../src/network.ts";
+import {
+  type Outbox,
+  type Outcome,
+  type Passes,
+  type Refused,
+  type Trouble,
+  build,
+  dispatch,
+  isOpen,
+  isSent,
+  send,
+  settle,
+  signedCall,
+  simulate,
+} from "../src/send.ts";
+import { TESTNET_RPC } from "../src/settings.ts";
+
+const ATTEMPTS = 3;
 
 export type Call = Pick<CallToAuthorize, "contract" | "functionName" | "args">;
 
+/** A smart account's rule, and the key that signs under it. */
+export interface Signing {
+  account: string;
+  ruleId: number;
+  signer: Keypair;
+}
+
+export const testNetwork = (url = TESTNET_RPC): Network => new Network(url, Networks.TESTNET);
+
 export class Testnet {
-  readonly server: rpc.Server;
-  readonly url: string;
+  readonly network: Network;
+  /** Remembers a transaction that may still land. Use one outbox for one transaction. */
+  readonly outbox: Outbox;
   /** Hash of the last transaction that went through. */
   lastHash = "";
 
-  constructor(url = "https://soroban-testnet.stellar.org") {
-    this.url = url;
-    this.server = new rpc.Server(url);
+  constructor(network: Network, outbox: Outbox = {}) {
+    this.network = network;
+    this.outbox = outbox;
   }
 
-  async send(source: Keypair, operation: xdr.Operation, name: string): Promise<xdr.ScVal> {
-    const result = await simulateAndSend(this.server, source, operation, Networks.TESTNET);
-    if (result.status === "refused") throw new Error(`Failed at ${name}: ${result.error}`);
-    this.lastHash = result.hash;
-    return result.value ?? xdr.ScVal.scvVoid();
+  /**
+   * Repeats `attempt` until its transaction ended as wanted. It looks for an earlier
+   * transaction first, and lets a new one be built only when the last one has ended.
+   */
+  async land<T extends Outcome>(name: string, attempt: () => Promise<Outcome>, isWanted: (outcome: Outcome) => outcome is T): Promise<T> {
+    for (let left = ATTEMPTS; ; left--) {
+      const outcome = (await settle(this.network, this.outbox)) ?? (await attempt());
+      if (isWanted(outcome)) {
+        this.lastHash = outcome.hash ?? "";
+        return outcome;
+      }
+      if (outcome.status === "sent") throw new Error(`"${name}" went through and must not have: ${outcome.hash}`);
+      const hasEnded = outcome.hash !== undefined && !isOpen(outcome);
+      if (!hasEnded || left === 1) throw new Error(`Stopped at "${name}": ${outcome.error}`);
+    }
+  }
+
+  /** The result is in plain JavaScript values. */
+  async send(source: Keypair, operation: () => xdr.Operation | Promise<xdr.Operation>, name: string): Promise<unknown> {
+    const attempt = () => send(this.network, source, operation(), this.outbox);
+    const { value } = await this.land(name, attempt, isSent);
+    return value && scValToNative(value);
   }
 
   /** Operations that are not contract calls, such as payments. They cannot be simulated. */
-  async sendClassic(source: Keypair, operations: xdr.Operation[], signers: Keypair[]): Promise<void> {
-    const account = await this.server.getAccount(source.publicKey());
-    const builder = new TransactionBuilder(account, { fee: "10000", networkPassphrase: Networks.TESTNET }).setTimeout(120);
-    operations.forEach((operation) => builder.addOperation(operation));
-    const transaction = builder.build();
-    transaction.sign(...signers);
-    const sent = await this.server.sendTransaction(transaction);
-    const { status } = await this.server.pollTransaction(sent.hash, { attempts: 30 });
-    if (status !== rpc.Api.GetTransactionStatus.SUCCESS) throw new Error(`Transaction ${sent.hash} ended as ${status}.`);
-    this.lastHash = sent.hash;
+  async sendClassic(source: Keypair, operations: xdr.Operation[], signers: Keypair[], name: string): Promise<void> {
+    const attempt = async () => {
+      const transaction = await build(this.network, source.publicKey(), operations);
+      transaction.sign(...signers);
+      return dispatch(this.network, transaction, this.outbox);
+    };
+    await this.land(name, attempt, isSent);
   }
 
   /** An ordinary call, signed by an ordinary key. */
-  invoke(source: Keypair, contract: string, functionName: string, args: xdr.ScVal[]): Promise<xdr.ScVal> {
-    return this.send(source, Operation.invokeContractFunction({ contract, function: functionName, args }), functionName);
+  invoke(source: Keypair, contract: string, functionName: string, args: xdr.ScVal[]): Promise<unknown> {
+    return this.send(source, () => Operation.invokeContractFunction({ contract, function: functionName, args }), functionName);
   }
 
-  /** A call by a smart account, signed under one of its rules. */
-  async invokeAs(account: string, ruleId: number, signer: Keypair, call: Call): Promise<xdr.ScVal> {
-    return this.send(signer, await this.signed(account, ruleId, signer, call), call.functionName);
+  /** A call by a smart account. */
+  invokeAs(signing: Signing, call: Call): Promise<unknown> {
+    return this.send(signing.signer, () => this.signed(signing, call), call.functionName);
   }
 
-  async trySend(account: string, ruleId: number, signer: Keypair, call: Call): Promise<SendResult> {
-    return simulateAndSend(this.server, signer, await this.signed(account, ruleId, signer, call), Networks.TESTNET);
+  /** What the network says to a call, without sending it. */
+  simulateAs(signing: Signing, call: Call): Promise<Passes | Refused | Trouble> {
+    return simulate(this.network, signing.signer.publicKey(), this.signed(signing, call));
   }
 
-  async trySimulate(account: string, ruleId: number, signer: Keypair, call: Call): Promise<Simulated | Refused> {
-    return simulate(this.server, signer.publicKey(), await this.signed(account, ruleId, signer, call), Networks.TESTNET);
+  /**
+   * Puts a call on the ledger that the simulation would stop. It travels with the
+   * footprint and the resources of a call that passes. The footprint names the
+   * nonces, so both calls are signed with the same ones.
+   */
+  async sendUnchecked(signing: Signing, unchecked: Call, passing: Call): Promise<Outcome> {
+    const nonces = freshNonces();
+    const simulated = await simulate(this.network, signing.signer.publicKey(), this.signed(signing, passing, nonces));
+    if (simulated.status !== "passes") return simulated;
+    const transaction = TransactionBuilder.cloneFrom(simulated.transaction, { sorobanData: simulated.resources })
+      .clearOperations()
+      .addOperation(await this.signed(signing, unchecked, nonces))
+      .build();
+    transaction.sign(signing.signer);
+    return dispatch(this.network, transaction, this.outbox);
   }
 
-  async deploy(source: Keypair, wasmHash: Uint8Array, constructorArgs: xdr.ScVal[], salt = randomSalt()): Promise<string> {
-    const address = Address.fromString(source.publicKey());
-    await this.send(source, Operation.createCustomContract({ address, wasmHash, salt, constructorArgs }), "deploy");
-    return contractId(source, salt);
+  /** Creates a contract from uploaded code, which is known by its hash. */
+  async deploy(source: Keypair, codeHash: string, constructorArgs: xdr.ScVal[], salt = randomSalt()): Promise<string> {
+    const deployer = Address.fromString(source.publicKey());
+    const operation = () => Operation.createCustomContract({ address: deployer, wasmHash: fromHex(codeHash), salt, constructorArgs });
+    return (await this.send(source, operation, "deploy")) as string;
   }
 
-  private signed(account: string, ruleId: number, signer: Keypair, { contract, functionName, args }: Call): Promise<xdr.Operation> {
-    return signedCall(this.server, { account, ruleId, contract, functionName, args }, signer, Networks.TESTNET);
+  /** Friendbot often answers before the node has seen the new account, so this looks more than once. */
+  async fund(id: string): Promise<void> {
+    let why = "";
+    for (let asked = 0; asked < ATTEMPTS; asked++) {
+      try {
+        await this.network.server.fundAddress(id);
+      } catch (error) {
+        why = messageOf(error);
+      }
+      for (let looked = 0; looked < 10; looked++) {
+        if (await this.network.sequence(id)) return;
+        await this.network.pause();
+      }
+    }
+    throw new Error(`Friendbot gave ${id} no test XLM: ${why}`);
+  }
+
+  private signed({ account, ruleId, signer }: Signing, call: Call, nonces?: [bigint, bigint]): Promise<xdr.Operation> {
+    return signedCall(this.network, { account, ruleId, ...call }, signer, nonces);
   }
 }
+
+export const fromHex = (hex: string): Uint8Array<ArrayBuffer> => Uint8Array.from(hex.match(/../g)!, (byte) => parseInt(byte, 16));
 
 export function randomSalt(): Uint8Array<ArrayBuffer> {
   return crypto.getRandomValues(new Uint8Array(32));

@@ -1,0 +1,44 @@
+$ node research/borrowers.ts
+Blend pool "Fixed v2.1" on Stellar's main network
+CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNNIQWAO
+From ledger 66046183 (2026-12-17T15:44:03Z) to ledger 66167142 (2026-12-24T15:45:37Z).
+A public server keeps no more than this.
+
+Different accounts that                                           all       contracts  smart accounts
+borrowed                                                            9               2               0
+repaid                                                             24              13               0
+added collateral                                                   24               4               0
+did any of these                                                   43              14               0
+only repaid a debt they took in the same transaction               12              10               0
+A smart account is a contract that exports __check_auth. Only those can use a policy.
+
+Liquidations: 3 opened, 0 cancelled, 3 filled.
+  2026-12-20T14:55:47Z opened: $5.40 of collateral for $5.17 of debt, account GCYSGRXUID6P5DVVQ2WX4R5XGBWTENY3YLGQIYAWDF6TKQ3XI33PCMAL
+    https://stellar.expert/explorer/public/tx/043f460eaf2930c9c966c794841a2900547b3dc12eb0e35e9341ec469684bf75
+  2026-12-24T11:10:34Z opened: $2.31 of collateral for $2.08 of debt, account GBOAHDCZSCHETD44PV62FW6P3LSNLYR4VQKES2VE5FRMWRAMCE6ZDQ7D
+    https://stellar.expert/explorer/public/tx/69be1844ad3bd57408b8c45d2d30135bbd7327b9ab860fa19ac205be854e2ae2
+  2026-12-24T11:55:35Z opened: $3.36 of collateral for $3.03 of debt, account GBOAHDCZSCHETD44PV62FW6P3LSNLYR4VQKES2VE5FRMWRAMCE6ZDQ7D
+    https://stellar.expert/explorer/public/tx/c33637b34aef043f12fb9ec93a54745c297e68f8b0cd7d14eeb848804776d249
+  2026-12-20T15:11:52Z filled: $5.18 of collateral for $5.17 of debt, account GCYSGRXUID6P5DVVQ2WX4R5XGBWTENY3YLGQIYAWDF6TKQ3XI33PCMAL
+    https://stellar.expert/explorer/public/tx/2dc1e18f46a12adb0e1beb0944ff97f52713c0a0a0659fc774c2e1aa385af17f
+  2026-12-24T11:25:25Z filled: $2.04 of collateral for $2.08 of debt, account GBOAHDCZSCHETD44PV62FW6P3LSNLYR4VQKES2VE5FRMWRAMCE6ZDQ7D
+    https://stellar.expert/explorer/public/tx/2cc366709dd54e3bfc786987e1f048fe25114ce444de65759344815f22f2d9f9
+  2026-12-24T12:10:25Z filled: $2.98 of collateral for $3.03 of debt, account GBOAHDCZSCHETD44PV62FW6P3LSNLYR4VQKES2VE5FRMWRAMCE6ZDQ7D
+    https://stellar.expert/explorer/public/tx/da904351f392d1ede6ffa09436b531deff82dbb07c9cf66be9b8403522e68009
+Dollar values use the pool's prices now, not those of that day.
+
+Everybody together owes the pool $12,506,990.96 now.
+10 of the 43 accounts above have an open loan now: $12,348,150.67.
+The largest one is $12,336,552.24, owed by GCTSFIICPYZW2R6HWA25IWDHQYSFBJJUAXVYHGUQ7K64G54ZQ6OOJUF6.
+
+$ node research/smart-accounts.ts
+OpenZeppelin smart accounts on Stellar's main network
+From ledger 66046188 (2026-12-17T15:44:28Z) to ledger 66167147 (2026-12-24T15:46:02Z).
+
+285 accounts added or removed a rule, a signer or a policy.
+7 of them run OpenZeppelin's own v0.8.0 account, unchanged.
+All of them together run 10 different builds. Some of the others may use v0.8.0 too.
+
+Blend pool "Fixed v2.1": 0 of them hold a position, 0 of them owe something.
+Blend pool "Fixed": 0 of them hold a position, 0 of them owe something.
+Blend pool "YieldBlox": 0 of them hold a position, 0 of them owe something.

@@ -1,85 +1,218 @@
-/** Simulates a transaction and, if that passes, sends exactly what was simulated. */
+/**
+ * Sends one transaction and finds out what became of it. There are three answers:
+ * it worked, a contract refused it, or there is trouble that says nothing about any
+ * contract. A signed transaction can land only once, so sending the same one again
+ * is safe. A new one is safe only when the old one has ended.
+ */
 
-import { type Keypair, Operation, type Transaction, TransactionBuilder, rpc, type xdr } from "@stellar/stellar-sdk";
-import { authorize, freshNonces, type CallToAuthorize } from "./authorize.ts";
+import { Account, type Keypair, Operation, Transaction, TransactionBuilder, rpc, xdr } from "@stellar/stellar-sdk";
+import { type CallToAuthorize, authorize, freshNonces } from "./authorize.ts";
+import { explain, messageOf, refusalCode, reportOf } from "./errors.ts";
+import type { Network } from "./network.ts";
 
 const FEE = "1000000";
+const VALID_SECONDS = 120;
 /** A signature is valid for about five minutes. */
 const VALID_LEDGERS = 60;
+/** Give up on the network after this many questions in a row without an answer. */
+const MOST_SILENCES = 15;
 
-export type Refused = { status: "refused"; hash?: string; error: string };
-export type Simulated = { status: "passes"; transaction: Transaction };
-export type SendResult = { status: "sent"; hash: string; ledger: number; value?: xdr.ScVal } | Refused;
+export interface Sent {
+  status: "sent";
+  hash: string;
+  ledger: number;
+  value?: xdr.ScVal;
+}
+
+export interface Refused {
+  status: "refused";
+  code: number;
+  error: string;
+  /** Set when the refusal is on the ledger. Without it, nothing was sent. */
+  hash?: string;
+}
+
+export interface Trouble {
+  status: "trouble";
+  error: string;
+  hash?: string;
+  /**
+   * What became of the transaction, if there was one. "open": it may still land, so
+   * send nothing in its place. "dropped": it never will. "failed": it is on the
+   * ledger without effect, and the node does not say why.
+   */
+  fate?: "open" | "dropped" | "failed";
+}
+
+export type Outcome = Sent | Refused | Trouble;
+
+export interface Passes {
+  status: "passes";
+  transaction: Transaction;
+  resources: xdr.SorobanTransactionData;
+}
+
+/** Holds the signed transaction whose end is not known yet. */
+export interface Outbox {
+  envelope?: string;
+}
 
 /** A contract call by a smart account, signed by one key under one of the account's rules. */
 export async function signedCall(
-  server: rpc.Server,
+  network: Network,
   call: CallToAuthorize,
   signer: Keypair,
-  networkPassphrase: string,
+  nonces = freshNonces(),
 ): Promise<xdr.Operation> {
-  const { sequence } = await server.getLatestLedger();
-  const auth = authorize(call, signer, {
-    networkPassphrase,
-    expirationLedger: sequence + VALID_LEDGERS,
-    nonces: freshNonces(),
-  });
+  const expirationLedger = (await network.ledger()) + VALID_LEDGERS;
+  const auth = authorize(call, signer, { networkPassphrase: network.passphrase, expirationLedger, nonces });
   const { contract, functionName, args } = call;
   return Operation.invokeContractFunction({ contract, function: functionName, args, auth });
 }
 
 /** Asks the network what would happen. Signatures and policies are checked for real. */
 export async function simulate(
-  server: rpc.Server,
+  network: Network,
   source: string,
-  operation: xdr.Operation,
-  networkPassphrase: string,
-): Promise<Simulated | Refused> {
-  const draft = new TransactionBuilder(await server.getAccount(source), { fee: FEE, networkPassphrase })
-    .addOperation(operation)
-    .setTimeout(120)
-    .build();
-  const simulation = await server.simulateTransaction(draft);
-  if (rpc.Api.isSimulationError(simulation)) return { status: "refused", error: explain(simulation.error) };
-  return { status: "passes", transaction: rpc.assembleTransaction(draft, simulation).build() };
-}
-
-export async function simulateAndSend(
-  server: rpc.Server,
-  source: Keypair,
-  operation: xdr.Operation,
-  networkPassphrase: string,
-): Promise<SendResult> {
-  const simulated = await simulate(server, source.publicKey(), operation, networkPassphrase);
-  if (simulated.status === "refused") return simulated;
-  const { transaction } = simulated;
-  transaction.sign(source);
-  const sent = await server.sendTransaction(transaction);
-  if (sent.status === "ERROR") return { status: "refused", hash: sent.hash, error: "The network rejected the transaction." };
-  const result = await server.pollTransaction(sent.hash, { attempts: 30 });
-  if (result.status === rpc.Api.GetTransactionStatus.SUCCESS) {
-    return { status: "sent", hash: sent.hash, ledger: result.ledger, value: result.returnValue };
+  operation: xdr.Operation | Promise<xdr.Operation>,
+  sequence?: string,
+): Promise<Passes | Refused | Trouble> {
+  try {
+    const ready = await operation;
+    const draft = await build(network, source, [ready], sequence);
+    const answer = await network.ask(() => network.server.simulateTransaction(draft));
+    if (rpc.Api.isSimulationError(answer)) return simulationTrouble(answer.error);
+    if (rpc.Api.isSimulationRestore(answer)) return trouble("Some contract data is archived. It has to be restored first.");
+    const transaction = rpc.assembleTransaction(draft, answer).build();
+    return { status: "passes", transaction, resources: answer.transactionData.build() };
+  } catch (error) {
+    return trouble(messageOf(error));
   }
-  return { status: "refused", hash: sent.hash, error: `The transaction ended as ${result.status}.` };
 }
 
-const KNOWN_ERRORS: Record<string, string> = {
-  "1205": "Blend: the loan would be unhealthy (1205)",
-  "1206": "Blend: this pool status does not allow it (1206)",
-  "1212": "Blend: a liquidation auction is in progress (1212)",
-  "3002": "The key's rule does not cover this contract (3002)",
-  "4201": "BlendWarden: not installed (4201)",
-  "4202": "BlendWarden: nobody signed (4202)",
-  "4204": "BlendWarden: function not allowed (4204)",
-  "4206": "BlendWarden: the money would leave the account (4206)",
-  "4209": "BlendWarden: request type not allowed (4209)",
-  "4210": "BlendWarden: token not allowed (4210)",
-  "4211": "BlendWarden: amount outside the limit (4211)",
-};
+/** Simulates a contract call and, if it passes, sends exactly what was simulated. */
+export async function send(
+  network: Network,
+  source: Keypair,
+  operation: xdr.Operation | Promise<xdr.Operation>,
+  outbox: Outbox,
+  sequence?: string,
+): Promise<Outcome> {
+  const simulated = await simulate(network, source.publicKey(), operation, sequence);
+  if (simulated.status !== "passes") return simulated;
+  simulated.transaction.sign(source);
+  return dispatch(network, simulated.transaction, outbox);
+}
 
-/** Turns a host error dump into one line. */
-export function explain(error: string): string {
-  const code = /Error\(Contract, #(\d+)\)/.exec(error)?.[1];
-  if (code) return KNOWN_ERRORS[code] ?? `contract error ${code}`;
-  return error.split("\n")[0]!.slice(0, 200);
+/**
+ * A transaction that ends by itself if it does not land within two minutes. It lands
+ * only if the source account sends nothing else after `sequence` was read.
+ */
+export async function build(
+  network: Network,
+  source: string,
+  operations: xdr.Operation[],
+  sequence?: string,
+): Promise<Transaction> {
+  const last = sequence ?? (await network.sequence(source));
+  if (last === undefined) throw new Error(`There is no account ${source} on this network.`);
+  const builder = new TransactionBuilder(new Account(source, last), { fee: FEE, networkPassphrase: network.passphrase });
+  operations.forEach((operation) => builder.addOperation(operation));
+  return builder.setTimeout(VALID_SECONDS).build();
+}
+
+/** The outbox gets the signed transaction before the network does, so that nobody can forget it and send another. */
+export async function dispatch(network: Network, transaction: Transaction, outbox: Outbox): Promise<Outcome> {
+  if (outbox.envelope !== undefined) throw new Error("An earlier transaction may still land. Settle it first.");
+  outbox.envelope = transaction.toXdr();
+  return conclude(network, transaction, outbox, true);
+}
+
+/** What became of the transaction in the outbox. Undefined when the outbox is empty. */
+export async function settle(network: Network, outbox: Outbox): Promise<Outcome | undefined> {
+  if (outbox.envelope === undefined) return undefined;
+  const transaction = TransactionBuilder.fromXdr(outbox.envelope, network.passphrase) as Transaction;
+  return conclude(network, transaction, outbox, false);
+}
+
+async function conclude(network: Network, transaction: Transaction, outbox: Outbox, isNew: boolean): Promise<Outcome> {
+  const outcome = await follow(network, transaction, isNew);
+  if (!isOpen(outcome)) outbox.envelope = undefined;
+  return outcome;
+}
+
+export const isSent = (outcome: Outcome): outcome is Sent => outcome.status === "sent";
+/** The transaction may still land. */
+export const isOpen = (outcome: Outcome): boolean => outcome.status === "trouble" && outcome.fate === "open";
+/** The transaction is on the ledger, but without effect. */
+export const hasFailed = (outcome: Outcome): outcome is Refused | Trouble =>
+  outcome.status === "refused" ? outcome.hash !== undefined : outcome.status === "trouble" && outcome.fate === "failed";
+
+/** Hands over one signed transaction as often as needed and looks for it until its end is known. */
+async function follow(network: Network, transaction: Transaction, isNew: boolean): Promise<Outcome> {
+  const hash = toHex(transaction.hash());
+  let isAccepted = false;
+  let mayHaveArrived = !isNew;
+  let silences = 0;
+  let why = "";
+  const answerTo = async <T>(question: Promise<T>): Promise<T | undefined> => {
+    try {
+      return await question;
+    } catch (error) {
+      why = messageOf(error);
+      return undefined;
+    }
+  };
+
+  while (silences < MOST_SILENCES) {
+    if (!isAccepted) {
+      const answer = await answerTo(network.server.sendTransaction(transaction));
+      // Once a copy may have arrived, an objection proves nothing: that copy may have used up the sequence number.
+      if (answer?.status === "ERROR" && !mayHaveArrived) {
+        const error = `The network did not take the transaction (${answer.errorResult?.result.type ?? "no reason given"}).`;
+        return { status: "trouble", hash, fate: "dropped", error };
+      }
+      isAccepted = answer?.status === "PENDING" || answer?.status === "DUPLICATE";
+      mayHaveArrived ||= isAccepted || answer === undefined;
+    }
+    await network.pause();
+    const found = await answerTo(network.server.getTransaction(hash));
+    const end = found && endOf(network, transaction, hash, found);
+    if (end) return end;
+    silences = found ? 0 : silences + 1;
+  }
+  return { status: "trouble", hash, fate: "open", error: `The network stopped answering (${why}). The transaction may still land.` };
+}
+
+function endOf(network: Network, transaction: Transaction, hash: string, found: rpc.Api.GetTransactionResponse): Outcome | undefined {
+  if (found.status === rpc.Api.GetTransactionStatus.NOT_FOUND) {
+    const deadline = Number(transaction.timeBounds?.maxTime);
+    if (Number(found.latestLedgerCloseTime) < deadline) return undefined;
+    if (Number(found.oldestLedgerCloseTime) > deadline - VALID_SECONDS) {
+      return { status: "trouble", hash, fate: "open", error: "The node does not remember that far back, so nobody knows if the transaction landed." };
+    }
+    return { status: "trouble", hash, fate: "dropped", error: "The transaction did not land in time." };
+  }
+  network.notBefore(found.ledger);
+  if (found.status === rpc.Api.GetTransactionStatus.SUCCESS) {
+    return { status: "sent", hash, ledger: found.ledger, value: found.returnValue };
+  }
+  const code = refusalCode(reportOf(found.diagnosticEventsXdr ?? []));
+  if (code !== undefined) return { status: "refused", hash, code, error: explain(code) };
+  return { status: "trouble", hash, fate: "failed", error: "The transaction failed on the ledger, and the node does not say why." };
+}
+
+export function simulationTrouble(report: string): Refused | Trouble {
+  const code = refusalCode(report);
+  if (code !== undefined) return { status: "refused", code, error: explain(code) };
+  const line = report.split("\n").find((text) => text.includes("Error(")) ?? report.split("\n")[0]!;
+  return trouble(line.trim().slice(0, 200));
+}
+
+function trouble(error: string): Trouble {
+  return { status: "trouble", error };
+}
+
+function toHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }

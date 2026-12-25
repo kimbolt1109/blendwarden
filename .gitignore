@@ -1,6 +1,8 @@
 target/
 node_modules/
 .env
+# An unfinished "npm run demo" keeps its progress here, with the secret keys of its throwaway testnet accounts.
+.demo-progress.jsonl
 .omc/
 .claude-flow/
 dist/

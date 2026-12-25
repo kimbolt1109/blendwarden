@@ -1,9 +1,10 @@
 //! A Blend v2 deployment on the test host, set up like the mainnet Fixed v2.1
 //! pool (XLM collateral factor 0.75, USDC liability factor 0.95), with a smart
-//! account that supplied 10,000 XLM at $0.12 and borrowed 700 USDC.
+//! account that supplied 10,000 XLM at $0.12 and borrowed 700 USDC. Its wallet
+//! holds another 1,000 XLM and 1,700 USDC.
 //!
-//! Setup runs with mocked authorization. Every test then calls the pool with
-//! signed authorization entries only.
+//! Setup runs with mocked authorization. Every call for the account that is under
+//! test carries signed authorization entries and nothing else.
 
 use blend_guard::{BlendGuardClient, WardenParams};
 use demo_oracle::{Asset, DemoOracleClient};
@@ -11,12 +12,17 @@ use harness::{backstop, comet, emitter, pool, pool_factory};
 use soroban_sdk::{
     testutils::{Address as _, EnvTestConfig, Ledger as _},
     token::{StellarAssetClient, TokenClient},
-    vec, Address, BytesN, Env, IntoVal, Map, String, Val, Vec,
+    vec,
+    xdr::{ScVal, SorobanAuthorizedInvocation},
+    Address, BytesN, Env, IntoVal, Map, String, Val, Vec,
 };
 use stellar_accounts::smart_account::{ContextRuleType, Signer};
 use warden_account::WardenAccountClient;
 
-use crate::signing::{invocation, scval, Auth, Key};
+use crate::{
+    refusal::Refusal,
+    signing::{invocation, scval, Auth, Key},
+};
 
 /// SHA-256 of "Test SDF Network ; September 2015".
 const TESTNET_ID: [u8; 32] = [
@@ -25,17 +31,29 @@ const TESTNET_ID: [u8; 32] = [
 ];
 
 pub const ONE: i128 = 1_0000000;
+/// Blend's rates have twelve decimals.
+const RATE: i128 = 1_000_000_000_000;
+
+/// Blend's request types.
 pub const SUPPLY: u32 = 0;
+pub const WITHDRAW: u32 = 1;
 pub const SUPPLY_COLLATERAL: u32 = 2;
 pub const WITHDRAW_COLLATERAL: u32 = 3;
 pub const BORROW: u32 = 4;
 pub const REPAY: u32 = 5;
+pub const FILL_LIQUIDATION: u32 = 6;
+pub const FILL_BAD_DEBT: u32 = 7;
+pub const FILL_INTEREST: u32 = 8;
 pub const CANCEL_AUCTION: u32 = 9;
 
-/// Blend pool error codes.
-pub const INVALID_POOL_STATUS: u32 = 1206;
-pub const AUCTION_IN_PROGRESS: u32 = 1212;
+/// Pool statuses its admin can set.
+pub const ON_ICE: u32 = 2;
+pub const FROZEN: u32 = 4;
 
+/// The rule that the account's constructor makes for the owner's own key.
+pub const OWNER_RULE: u32 = 0;
+
+/// The guard's limits. The account lets the pool pull the same amounts in total.
 pub const USDC_CAP: i128 = 300 * ONE;
 pub const XLM_CAP: i128 = 500 * ONE;
 pub const COLLATERAL: i128 = 10_000 * ONE;
@@ -70,7 +88,7 @@ pub struct World<'a> {
     pub thief: Address,
     pub guard: BlendGuardClient<'a>,
     pub rule_w: u32,
-    backstop: backstop::Client<'a>,
+    pub backstop: backstop::Client<'a>,
     emitter: emitter::Client<'a>,
     nonce: std::cell::Cell<i64>,
 }
@@ -157,7 +175,8 @@ impl<'a> World<'a> {
 
         let params = WardenParams {
             pool: pool.clone(),
-            caps: Map::from_array(&e, [(usdc.clone(), USDC_CAP), (xlm.clone(), XLM_CAP)]),
+            repay: Map::from_array(&e, [(usdc.clone(), USDC_CAP)]),
+            collateral: Map::from_array(&e, [(xlm.clone(), XLM_CAP)]),
             max_requests: 4,
             allow_claim: true,
         };
@@ -197,16 +216,14 @@ impl<'a> World<'a> {
     }
 
     /// Signs one contract call for the account and arms it for the next call.
-    pub fn sign(
-        &self,
-        signer: &Key,
-        rule_id: u32,
-        contract: &Address,
-        name: &str,
-        args: std::vec::Vec<soroban_sdk::xdr::ScVal>,
-    ) {
-        let auth = Auth { account: self.account.clone(), rule_id, signer: Some(signer), signed_by: None };
-        auth.set(&self.e, self.next_nonce(), invocation(contract, name, args));
+    pub fn sign(&self, signer: &Key, rule_id: u32, contract: &Address, name: &str, args: std::vec::Vec<ScVal>) {
+        self.sign_tree(signer, std::vec![rule_id], invocation(contract, name, args));
+    }
+
+    /// Signs a call together with the calls it makes, naming one rule for each.
+    pub fn sign_tree(&self, signer: &Key, rule_ids: std::vec::Vec<u32>, call: SorobanAuthorizedInvocation) {
+        let auth = Auth { account: self.account.clone(), rule_ids, signer: Some(signer), signed_by: None };
+        auth.set(&self.e, self.next_nonce(), call);
     }
 
     pub fn next_nonce(&self) -> i64 {
@@ -214,83 +231,198 @@ impl<'a> World<'a> {
     }
 
     pub fn list(&self, requests: &[pool::Request]) -> Vec<pool::Request> {
-        let mut list = Vec::new(&self.e);
-        requests.iter().for_each(|r| list.push_back(r.clone()));
-        list
+        Vec::from_slice(&self.e, requests)
     }
 
-    pub fn submit_args(&self, to: &Address, list: &Vec<pool::Request>) -> std::vec::Vec<soroban_sdk::xdr::ScVal> {
+    pub fn submit_args(&self, to: &Address, list: &Vec<pool::Request>) -> std::vec::Vec<ScVal> {
         let (e, a) = (&self.e, &self.account);
         std::vec![scval(e, a.clone()), scval(e, a.clone()), scval(e, to.clone()), scval(e, list.clone())]
     }
 
-    /// The keeper's call, signed by the keeper alone, sending any refund to `to`.
-    pub fn keeper_submit_to(&self, to: &Address, requests: &[pool::Request]) -> bool {
-        self.keeper_try(to, requests).is_ok()
-    }
-
-    /// Same call, with the contract error code when the pool refuses it.
-    pub fn keeper_try(&self, to: &Address, requests: &[pool::Request]) -> Result<(), Option<soroban_sdk::Error>> {
-        let list = self.list(requests);
-        self.sign(&self.keeper, self.rule_w, &self.pool, "submit_with_allowance", self.submit_args(to, &list));
-        match self.pool_client.try_submit_with_allowance(&self.account, &self.account, to, &list) {
-            Ok(_) => Ok(()),
-            Err(error) => Err(error.ok()),
+    /// The result of a `try_` call, or who refused it.
+    pub fn outcome<T, C, E>(&self, result: Result<Result<T, C>, E>) -> Result<T, Refusal> {
+        match result {
+            Ok(Ok(value)) => Ok(value),
+            _ => Err(Refusal::of_last_call(&self.e, &self.guard.address, &self.account, &self.pool)),
         }
     }
 
-    pub fn keeper_submit(&self, requests: &[pool::Request]) -> bool {
-        self.keeper_submit_to(&self.account.clone(), requests)
+    /// The keeper's call, signed by the keeper alone under one of its rules. Blend sends
+    /// whatever the requests take out of the pool to `to`.
+    pub fn submit_under(&self, rule_id: u32, to: &Address, requests: &[pool::Request]) -> Result<(), Refusal> {
+        let list = self.list(requests);
+        self.sign(&self.keeper, rule_id, &self.pool, "submit_with_allowance", self.submit_args(to, &list));
+        self.outcome(self.pool_client.try_submit_with_allowance(&self.account, &self.account, to, &list)).map(drop)
+    }
+
+    pub fn keeper_submit_to(&self, to: &Address, requests: &[pool::Request]) -> Result<(), Refusal> {
+        self.submit_under(self.rule_w, to, requests)
+    }
+
+    pub fn keeper_submit(&self, requests: &[pool::Request]) -> Result<(), Refusal> {
+        self.keeper_submit_to(&self.account, requests)
+    }
+
+    /// One unit of the collateral, back to the account. It makes Blend check the loan's health.
+    pub fn closing(&self) -> pool::Request {
+        request(WITHDRAW_COLLATERAL, &self.xlm, 1)
+    }
+
+    /// The keeper's usual call: the requests, and the closing request after them.
+    pub fn keeper_submit_closed(&self, requests: &[pool::Request]) -> Result<(), Refusal> {
+        self.keeper_submit(&[requests, &[self.closing()]].concat())
+    }
+
+    /// Collects the account's BLND rewards, signed by the keeper alone.
+    pub fn keeper_claim(&self, to: &Address) -> Result<(), Refusal> {
+        let (e, ids) = (&self.e, vec![&self.e, 0u32, 3u32]);
+        let args = std::vec![scval(e, self.account.clone()), scval(e, ids.clone()), scval(e, to.clone())];
+        self.sign(&self.keeper, self.rule_w, &self.pool, "claim", args);
+        self.outcome(self.pool_client.try_claim(&self.account, &ids, to)).map(drop)
+    }
+
+    /// A signed attempt to give `keys` a new rule on the account. Returns the rule's id.
+    pub fn add_rule_as(
+        &self,
+        (signer, rule_id): (&Key, u32),
+        kind: ContextRuleType,
+        keys: &[&Key],
+        policies: Map<Address, Val>,
+    ) -> Result<u32, Refusal> {
+        let e = &self.e;
+        let name = String::from_str(e, "Extra");
+        let signers = Vec::from_iter(e, keys.iter().map(|key| Signer::Delegated(key.address.clone())));
+        let until: Option<u32> = None;
+        let args = std::vec![
+            scval(e, kind.clone()),
+            scval(e, name.clone()),
+            scval(e, until),
+            scval(e, signers.clone()),
+            scval(e, policies.clone())
+        ];
+        self.sign(signer, rule_id, &self.account, "add_context_rule", args);
+        let account = WardenAccountClient::new(e, &self.account);
+        self.outcome(account.try_add_context_rule(&kind, &name, &until, &signers, &policies)).map(|rule| rule.id)
+    }
+
+    /// The owner gives the keeper key one more rule.
+    pub fn add_keeper_rule(&self, covers: &Address, policies: Map<Address, Val>) -> u32 {
+        let kind = ContextRuleType::CallContract(covers.clone());
+        self.add_rule_as((&self.owner, OWNER_RULE), kind, &[&self.keeper], policies).unwrap()
+    }
+
+    /// Runs a step that is not under test, such as the pool admin's, without signatures.
+    pub fn unsigned<T>(&self, step: impl FnOnce() -> T) -> T {
+        self.e.mock_all_auths();
+        let result = step();
+        self.e.set_auths(&[]);
+        result
+    }
+
+    pub fn mint(&self, token: &Address, to: &Address, amount: i128) {
+        self.unsigned(|| StellarAssetClient::new(&self.e, token).mint(to, &amount));
+    }
+
+    /// Replaces what the pool may still pull from the account's wallet.
+    pub fn owner_allows(&self, token: &Address, amount: i128) {
+        let until = self.e.ledger().sequence() + 40_000;
+        self.unsigned(|| TokenClient::new(&self.e, token).approve(&self.account, &self.pool, &amount, &until));
     }
 
     pub fn balance(&self, token: &Address, who: &Address) -> i128 {
         TokenClient::new(&self.e, token).balance(who)
     }
 
+    /// Somebody's XLM, USDC and BLND outside the pool.
+    pub fn wallet(&self, who: &Address) -> [i128; 3] {
+        [&self.xlm, &self.usdc, &self.blnd].map(|token| self.balance(token, who))
+    }
+
     /// (collateral XLM, USDC debt) in token units, from the pool's own rates.
     pub fn position(&self) -> (i128, i128) {
         let positions = self.pool_client.get_positions(&self.account);
         let rate = |asset: &Address| self.pool_client.get_reserve(asset).data;
-        let collateral = positions.collateral.get(1).unwrap_or(0) * rate(&self.xlm).b_rate / 1_000_000_000_000;
-        let debt = positions.liabilities.get(0).unwrap_or(0) * rate(&self.usdc).d_rate / 1_000_000_000_000;
+        let collateral = positions.collateral.get(1).unwrap_or(0) * rate(&self.xlm).b_rate / RATE;
+        let debt = positions.liabilities.get(0).unwrap_or(0) * rate(&self.usdc).d_rate / RATE;
         (collateral, debt)
     }
 
-    /// Everything the account owns of one asset: wallet, plus what it lent to the
-    /// pool, minus what it owes.
-    pub fn net_holding(&self, asset: &Address, index: u32) -> i128 {
+    /// What the account holds of XLM, USDC and BLND: its wallet, plus what it lent to
+    /// the pool, minus what it owes.
+    pub fn holdings(&self) -> [i128; 3] {
         let positions = self.pool_client.get_positions(&self.account);
-        let data = self.pool_client.get_reserve(asset).data;
-        let lent = positions.collateral.get(index).unwrap_or(0) + positions.supply.get(index).unwrap_or(0);
-        let owed = positions.liabilities.get(index).unwrap_or(0);
-        self.balance(asset, &self.account) + lent * data.b_rate / 1_000_000_000_000
-            - owed * data.d_rate / 1_000_000_000_000
+        let in_pool = |asset: &Address, index: u32| {
+            let data = self.pool_client.get_reserve(asset).data;
+            let lent = positions.collateral.get(index).unwrap_or(0) + positions.supply.get(index).unwrap_or(0);
+            let owed = positions.liabilities.get(index).unwrap_or(0);
+            lent * data.b_rate / RATE - owed * data.d_rate / RATE
+        };
+        let [xlm, usdc, blnd] = self.wallet(&self.account);
+        [xlm + in_pool(&self.xlm, 1), usdc + in_pool(&self.usdc, 0), blnd]
     }
 
     /// Effective collateral over effective debt, times 10^7.
     pub fn health(&self) -> i128 {
         let (collateral, debt) = self.position();
-        let price = self.oracle.lastprice(&Asset::Stellar(self.xlm.clone())).unwrap().price;
-        let effective_collateral = collateral * price / ONE * 75 / 100;
+        let effective_collateral = collateral * self.xlm_price() / ONE * 75 / 100;
         let effective_debt = debt * 100 / 95;
         effective_collateral * ONE / effective_debt
     }
 
+    pub fn xlm_price(&self) -> i128 {
+        self.oracle.lastprice(&Asset::Stellar(self.xlm.clone())).unwrap().price
+    }
+
     pub fn set_xlm_price(&self, price: i128) {
-        self.e.mock_all_auths();
-        self.oracle.set_price(&self.xlm, &price);
-        self.e.set_auths(&[]);
+        self.unsigned(|| self.oracle.set_price(&self.xlm, &price));
     }
 
     pub fn set_status(&self, status: u32) {
-        self.e.mock_all_auths();
-        self.pool_client.set_status(&status);
-        self.e.set_auths(&[]);
+        self.unsigned(|| self.pool_client.set_status(&status));
     }
 
-    pub fn open_auction(&self, percent: u32) {
-        let (bid, lot) = (vec![&self.e, self.usdc.clone()], vec![&self.e, self.xlm.clone()]);
-        self.pool_client.new_auction(&0, &self.account, &bid, &lot, &percent);
+    /// Others borrow nearly all of the pool's XLM, and a day of interest does the rest.
+    pub fn lend_out_all_xlm(&self) {
+        let (lender, borrower) = (Address::generate(&self.e), Address::generate(&self.e));
+        self.mint(&self.xlm, &lender, 1_000 * ONE);
+        self.mint(&self.usdc, &borrower, 5_000 * ONE);
+        let submit = |who: &Address, requests: &[pool::Request]| {
+            self.unsigned(|| self.pool_client.submit(who, who, who, &self.list(requests)))
+        };
+        submit(&lender, &[request(SUPPLY, &self.xlm, 1_000 * ONE)]);
+        submit(
+            &borrower,
+            &[request(SUPPLY_COLLATERAL, &self.usdc, 5_000 * ONE), request(BORROW, &self.xlm, 9_999 * ONE)],
+        );
+        submit(&lender, &[request(WITHDRAW, &self.xlm, 1_000 * ONE)]);
+        self.pass_ledgers(17_280);
+    }
+
+    /// Five seconds per ledger, as on the network.
+    pub fn pass_ledgers(&self, count: u32) {
+        self.e.ledger().with_mut(|l| {
+            l.sequence_number += count;
+            l.timestamp += 5 * u64::from(count);
+        });
+    }
+
+    /// Puts a share of a loan up for auction: its collateral against its USDC debt.
+    /// Anyone may do that, but Blend only accepts it for an unhealthy loan and a fitting share.
+    pub fn open_auction(&self, borrower: &Address, percent: u32) -> bool {
+        let collateral = self.pool_client.get_positions(borrower).collateral;
+        let mut lot = Vec::new(&self.e);
+        for (index, asset) in self.pool_client.get_reserve_list().iter().enumerate() {
+            if collateral.contains_key(index as u32) {
+                lot.push_back(asset);
+            }
+        }
+        let bid = vec![&self.e, self.usdc.clone()];
+        self.pool_client.try_new_auction(&0, borrower, &bid, &lot, &percent).is_ok()
+    }
+
+    /// The same with the largest share Blend accepts.
+    pub fn open_largest_auction(&self, borrower: &Address) {
+        assert!((1..=100).rev().any(|percent| self.open_auction(borrower, percent)), "the loan can be liquidated");
     }
 
     pub fn has_auction(&self) -> bool {
@@ -299,24 +431,23 @@ impl<'a> World<'a> {
 
     /// One week of BLND emissions reaching the pool's users.
     pub fn accrue_emissions(&self) {
-        let e = &self.e;
-        e.mock_all_auths();
-        let week = |e: &Env| {
-            e.ledger().with_mut(|l| {
+        let week = || {
+            self.e.ledger().with_mut(|l| {
                 l.timestamp += 7 * 24 * 60 * 60 + 1;
                 l.sequence_number += 1_000;
             })
         };
-        self.backstop.add_reward(&self.pool, &None);
-        // The first round only starts the backstop's clock.
-        for _ in 0..2 {
-            week(e);
-            self.emitter.distribute();
-            self.backstop.distribute();
-        }
-        self.pool_client.gulp_emissions();
-        week(e);
-        e.set_auths(&[]);
+        self.unsigned(|| {
+            self.backstop.add_reward(&self.pool, &None);
+            // The first round only starts the backstop's clock.
+            for _ in 0..2 {
+                week();
+                self.emitter.distribute();
+                self.backstop.distribute();
+            }
+            self.pool_client.gulp_emissions();
+            week();
+        });
     }
 }
 

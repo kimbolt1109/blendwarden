@@ -1,79 +1,86 @@
+/** Opens a test loan with keys made in this tab, and gives the bot's key its two rules. */
+
 import { Keypair } from "@stellar/stellar-sdk";
-import { type Attempt, attempts } from "../../demo/attempts.ts";
-import { acceptUsdc, openLoan } from "../../demo/loan.ts";
+import { type NewBot, type RunStep, acceptUsdc, addPlainRule, demoLimits, installGuard, openLoan, ownerOf } from "../../demo/loan.ts";
 import type { Loan, Report } from "../../demo/report.ts";
 import { Testnet } from "../../demo/testnet.ts";
-import { byId, el } from "./dom.ts";
+import { messageOf } from "../../src/errors.ts";
+import type { Network } from "../../src/network.ts";
+import type { Outbox } from "../../src/send.ts";
+import { byId, el, onClick, spoken, transactionLink } from "./dom.ts";
+import { openingStopped } from "./words.ts";
 
-const net = new Testnet();
+export interface OpenLoan {
+  network: Network;
+  contracts: Report["contracts"];
+  loan: Loan;
+  bot: Keypair;
+}
 
-/** Opens a loan with keys made in this tab, then shows what the bot's key can do with it. */
-export function startChallenge(report: Report): void {
-  const button = byId("open") as HTMLButtonElement;
+export function startOpening(network: Network, report: Report, onOpen: (open: OpenLoan) => void): void {
+  const button = byId<HTMLButtonElement>("open");
   const progress = byId("progress");
-  button.disabled = false;
-  button.addEventListener("click", async () => {
-    button.disabled = true;
-    progress.replaceChildren();
-    const owner = Keypair.random();
-    const bot = Keypair.random();
-    const done = (what: string, hash?: string) =>
-      progress.append(el("li", {}, hash ? el("a", { href: explorer(hash) }, what) : what));
+  const stopped = byId("stopped");
+  const step = rememberingSteps(network, (what, hash) => progress.append(el("li", {}, hash ? transactionLink(hash, what) : what)));
+  const [owner, bot] = [Keypair.random(), Keypair.random()];
+
+  button.hidden = false;
+  onClick(button, async () => {
+    button.textContent = "Opening your loan…";
+    stopped.replaceChildren();
     try {
-      await Promise.all([owner, bot].map((key) => net.server.fundAddress(key.publicKey())));
-      done("Two new keys, funded with test money");
-      await acceptUsdc(net, bot, report.usdcIssuer);
-      const accountCode = Uint8Array.from(report.wasmSha256.warden_account!.match(/../g)!, (hex) => parseInt(hex, 16));
-      const loan = await openLoan(net, { owner, keeper: bot, contracts: report.contracts, accountCode }, done);
-      byId("key").textContent = bot.secret();
-      byId("tag").hidden = false;
-      button.hidden = true;
-      showAttempts(report, loan, bot);
+      const loan = await open(step, report, owner, bot);
+      showKey(button, bot);
+      onOpen({ network, contracts: report.contracts, loan, bot });
     } catch (error) {
-      progress.append(el("li", { class: "bad" }, el("strong", {}, "Stopped. "), error instanceof Error ? error.message : String(error)));
-      button.textContent = "Try again";
-      button.disabled = false;
+      stopped.replaceChildren(...spoken(openingStopped(messageOf(error))));
+      button.textContent = "Continue";
     }
   });
 }
 
-function showAttempts(report: Report, loan: Loan, bot: Keypair): void {
-  const body = el("tbody");
-  for (const attempt of attempts(report.contracts, bot.publicKey(), loan.account)) {
-    const button = el("button", { type: "button" }, "Try it");
-    const plain = el("td", { "data-label": "Plain rule" });
-    const guarded = el("td", { "data-label": "BlendWarden rule" });
-    button.addEventListener("click", async () => {
-      button.disabled = true;
-      await Promise.all([run(attempt, loan.account, loan.plainRule, bot, plain), run(attempt, loan.account, loan.guardedRule, bot, guarded)]);
-      button.textContent = "Try again";
-      button.disabled = false;
-    });
-    body.append(el("tr", {}, el("th", { scope: "row" }, el("span", {}, attempt.what), button), plain, guarded));
-  }
-  const heading = (name: string) => el("th", { scope: "col" }, name);
-  const head = el("thead", {}, el("tr", {}, heading("What you try with the bot’s key"), heading("Plain rule"), heading("BlendWarden rule")));
-  byId("attempts").replaceChildren(el("table", {}, head, body));
+async function open(step: RunStep, { contracts, usdcIssuer, wasmSha256 }: Report, owner: Keypair, bot: Keypair): Promise<Loan> {
+  await Promise.all([
+    step("Your key funded with test XLM", (net) => net.fund(owner.publicKey())),
+    step("The bot's key funded with test XLM", (net) => net.fund(bot.publicKey())),
+  ]);
+  await step("The bot's key can hold test USDC, so that a theft would arrive", (net) => acceptUsdc(net, bot, usdcIssuer));
+  const account = await openLoan(step, { owner, contracts, accountCode: wasmSha256.warden_account! });
+  const setup: NewBot = { owner: ownerOf(account, owner), bot: bot.publicKey(), ...contracts };
+  const plainRule = await addPlainRule(step, setup);
+  const guardedRule = await installGuard(step, setup, demoLimits(contracts));
+  return { account, plainRule, guardedRule };
 }
 
-async function run(attempt: Attempt, account: string, ruleId: number, bot: Keypair, cell: HTMLElement): Promise<void> {
-  cell.className = "";
-  cell.replaceChildren("Asking the network…");
-  try {
-    const outcome = await net.trySimulate(account, ruleId, bot, attempt);
-    const passes = outcome.status === "passes";
-    cell.className = passes === attempt.helpsOwner ? "good" : "bad";
-    cell.replaceChildren(el("strong", {}, passes ? "Goes through." : "Refused."), " ", passes ? attempt.ifItWorks : outcome.error);
-  } catch (error) {
-    cell.replaceChildren(`No answer from the test network. ${error instanceof Error ? error.message : ""}`);
-  }
+function showKey(button: HTMLButtonElement, bot: Keypair): void {
+  const tag = byId("tag");
+  const hadFocus = document.activeElement === button;
+  byId("key").textContent = bot.secret();
+  tag.hidden = false;
+  button.hidden = true;
+  if (hadFocus) tag.focus({ preventScroll: true });
 }
 
-export function showSteps({ steps }: Report): void {
-  for (const { what, hash, error } of steps) {
-    const result = hash ? el("a", { href: explorer(hash) }, "See the transaction") : el("em", {}, `Refused. ${error}`);
-    byId("steps").append(el("li", {}, el("span", {}, what), result));
-  }
+/** Does each step once. After trouble, the finished ones keep their result and an open transaction is looked up first. */
+function rememberingSteps(network: Network, onDone: (what: string, hash: string) => void): RunStep {
+  const steps = new Map<string, Promise<unknown>>();
+  const outboxes = new Map<string, Outbox>();
+  const run = async (what: string, work: (net: Testnet) => Promise<unknown>) => {
+    const outbox = outboxes.get(what) ?? {};
+    outboxes.set(what, outbox);
+    const net = new Testnet(network, outbox);
+    try {
+      const result = await work(net);
+      onDone(what, net.lastHash);
+      return result;
+    } catch (error) {
+      steps.delete(what);
+      throw error;
+    }
+  };
+  return <T>(what: string, work: (net: Testnet) => Promise<T>) => {
+    const running = steps.get(what) ?? run(what, work);
+    steps.set(what, running);
+    return running as Promise<T>;
+  };
 }
-
-const explorer = (hash: string) => `https://stellar.expert/explorer/testnet/tx/${hash}`;

@@ -1,6 +1,6 @@
 /** What `npm run demo` records in deployments/testnet.json. */
 
-export type Contracts = Record<"pool" | "oracle" | "usdc" | "xlm" | "blendGuard", string>;
+export type Contracts = Record<"pool" | "oracle" | "usdc" | "xlm" | "blendGuard" | "comet" | "backstop" | "poolFactory", string>;
 
 export interface Loan {
   account: string;
@@ -12,8 +12,14 @@ export interface Loan {
 export interface Step {
   id: string;
   what: string;
+  /**
+   * "sent": it is on the ledger and worked. "failed": it is on the ledger, and a contract
+   * stopped it. "refused": a contract refused it in the simulation, so it was never sent.
+   */
+  outcome: "sent" | "failed" | "refused";
   hash?: string;
-  /** Set when the network refused the call, as it should for an attack. */
+  /** The error code the contract gave. */
+  code?: number;
   error?: string;
 }
 

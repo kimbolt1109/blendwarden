@@ -4,7 +4,10 @@
 //!
 //! A `CallContract(pool)` rule on its own lets its key call every function of the
 //! pool, including "withdraw my collateral to the caller". This policy narrows
-//! that key to calls that can only improve the account's own position.
+//! that key to three things: repay the account's own debt, add to its own
+//! collateral, and cancel its own liquidation. Every call has to end in a way that
+//! makes Blend check the loan's health. `docs/THREAT_MODEL.md` says what a thief can
+//! still do with that.
 
 use soroban_sdk::{
     auth::{Context, ContractContext},
@@ -163,7 +166,7 @@ fn check_call(
             check_self(e, account, args.get_unchecked(i))?;
         }
         let requests = Vec::<Request>::try_from_val(e, &args.get_unchecked(3)).map_err(|_| GuardError::BadRequests)?;
-        rules::check_requests(e, params, account, &requests)
+        rules::check_requests(params, account, &requests)
     } else if params.allow_claim && fn_name == Symbol::new(e, "claim") {
         // claim(from, reserve_token_ids, to)
         if args.len() != 3 {

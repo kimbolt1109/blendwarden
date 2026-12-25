@@ -23,14 +23,19 @@ pub enum GuardError {
     BadRequests = 4207,
     /// E8: the request list is empty or longer than `max_requests`.
     RequestCount = 4208,
-    /// E9: a request type other than supply collateral, repay or cancel auction.
+    /// E9: a request type other than supply collateral, repay or a closing request. Withdrawing
+    /// collateral is a closing request only as the last one, with an amount of 1.
     TypeNotAllowed = 4209,
-    /// E10: the asset has no cap, so it is not allowed.
+    /// E10: the token has no cap for this action. One listed only for repaying
+    /// cannot be added as collateral, and the other way round.
     ReserveNotAllowed = 4210,
-    /// E11: the amount is not positive, or the call total for the asset is over its cap.
+    /// E11: the amount is not positive, or the call's total for this action and token is over its cap.
     AmountOutOfRange = 4211,
     /// E12: a cancel-auction request that is not last, not empty, or not for the account.
     BadCancel = 4212,
     /// Parameters refused at install time.
     InvalidParams = 4213,
+    /// E14: each request is fine, but the list does not end with a closing request, so Blend would
+    /// not check the loan's health.
+    NoHealthCheck = 4214,
 }

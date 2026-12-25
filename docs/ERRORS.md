@@ -1,7 +1,12 @@
 # Error codes
 
-The guard checks a call in this order and stops at the first failure, so a refused
-transaction names the rule it broke.
+A refused transaction carries a code that says who refused it and why.
+
+## The guard: 4201 to 4214
+
+The guard checks a call in this order and stops at the first failure. It goes through
+4209 to 4212 for each request in the list, from the first to the last. 4214 comes at the
+very end.
 
 | Code | Name | The guard refused because |
 |---|---|---|
@@ -13,12 +18,51 @@ transaction names the rule it broke.
 | 4206 | `NotSelf` | the money would come from, or go to, someone other than the account |
 | 4207 | `BadRequests` | the request list cannot be read as Blend requests |
 | 4208 | `RequestCount` | the list is empty or longer than allowed |
-| 4209 | `TypeNotAllowed` | a request is not "add collateral", "repay" or "cancel auction" |
-| 4210 | `ReserveNotAllowed` | the token has no limit, so it is not allowed |
-| 4211 | `AmountOutOfRange` | the amount is not positive, or the call's total for that token is over its limit |
+| 4209 | `TypeNotAllowed` | a request is not "add collateral", "repay" or a closing request. A withdrawal of collateral is a closing request only as the last one, with an amount of 1 |
+| 4210 | `ReserveNotAllowed` | the token is not listed for this action. A token listed for repaying cannot be added as collateral, and the other way round |
+| 4211 | `AmountOutOfRange` | the amount is not positive, or this call uses more of the token for this action than its limit |
 | 4212 | `BadCancel` | the cancel is not the last step, carries an amount, or names another account |
 | 4213 | `InvalidParams` | the limits themselves are not valid when saved |
+| 4214 | `NoHealthCheck` | every request is fine, but the list does not end with a closing request, so Blend would not check the health of the loan |
 
-Blend's own codes that the keeper explains: 1205 (the loan would still be
-unhealthy), 1206 (this pool status does not allow it), 1212 (a liquidation auction
-is in progress).
+A closing request is one of these two:
+
+- request type 3, withdraw collateral, with amount 1. It needs a token that the loan holds
+  as collateral. The one unit goes back to the account.
+- request type 9, cancel the liquidation auction, with amount 0 and the account's address.
+
+[THREAT_MODEL.md](THREAT_MODEL.md) says why the guard asks for one.
+
+Limits are valid (4213) when all of this is true:
+
+- at least one token is listed, for repaying or as collateral, and at most 8 in total,
+- every limit is above zero,
+- the longest allowed request list is 2 to 8, with the closing request included,
+- the rule covers exactly one contract, the pool named in the limits,
+- a later change names the same pool.
+
+## The smart account: 3000 to 3018
+
+OpenZeppelin's account checks the rule before it asks the guard. These are the codes a
+keeper can run into:
+
+| Code | Name | What it means |
+|---|---|---|
+| 3000 | `ContextRuleNotFound` | the account has no rule with this number, for example because the owner removed it |
+| 3002 | `UnvalidatedContext` | the rule covers another contract, has expired, or has no policy and lacks a signature |
+| 3016 | `UnauthorizedSigner` | the key that signed does not belong to the rule |
+
+## Blend: 1200 and up
+
+The guard can say yes and Blend can still say no. Then nothing moves. These are the codes
+that a call with a closing request can run into:
+
+| Code | Name | What it means |
+|---|---|---|
+| 1200 | `BadRequest` | the call cancels an auction, but none is open |
+| 1205 | `InvalidHf` | the loan would still be unhealthy after the call. Blend wants a health of at least 1.00001 |
+| 1206 | `InvalidPoolStatus` | the pool's status does not allow this |
+| 1207 | `InvalidUtilRate` | the token is lent out to the last unit, so not even one unit can be withdrawn |
+| 1212 | `AuctionInProgress` | a liquidation auction is open, so only a call that also cancels it can go through |
+| 1217 | `InvalidBTokenBurnAmount` | the withdrawal names a token that is not collateral of this loan |
+| 1224 | `MinCollateralNotMet` | the collateral counts for less than the pool's minimum, and a debt is left |
