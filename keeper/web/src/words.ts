@@ -1,8 +1,9 @@
 /** Every sentence the page puts together from numbers and answers. Pure, so that it can be tested without a browser. */
 
 import type { Attempt } from "../../demo/attempts.ts";
+import { type Tokens, deeds, tokenText } from "../../demo/deeds.ts";
 import type { Step } from "../../demo/report.ts";
-import { type Holding, type Plan, REQUEST, type Reason, type Request, SCALE } from "../../src/plan.ts";
+import { type Holding, type Plan, type Reason, SCALE } from "../../src/plan.ts";
 import type { Outcome, Passes, Refused, Trouble } from "../../src/send.ts";
 
 export interface Said {
@@ -12,19 +13,11 @@ export interface Said {
   rest: string;
 }
 
-/** What to call a token, by its address. */
-export type Tokens = Record<string, Pick<Holding, "symbol" | "decimals">>;
-
 const say = (tone: Said["tone"], lead: string, ...rest: string[]): Said => ({ tone, lead, rest: rest.join(" ") });
 const closed = (text: string): string => (text.endsWith(".") ? text : `${text}.`);
 
 /** Rounded down, so 1.098 never reads as the 1.10 at which the bot still waits. */
 export const healthText = (health: bigint): string => (Number((health * 100n) / SCALE) / 100).toFixed(2);
-
-export function amountText(units: bigint, decimals: number): string {
-  const amount = Number(units) / 10 ** decimals;
-  return amount.toLocaleString("en", { maximumFractionDigits: amount < 0.01 ? decimals : 2 });
-}
 
 type Idle = Exclude<Reason, "repay" | "repay_and_cancel_auction">;
 
@@ -114,8 +107,8 @@ export function attemptAnswer(
 }
 
 /** How a recorded step of the demo ended. */
-export function stepAnswer({ outcome, error = "" }: Pick<Step, "outcome" | "error">): Said {
-  if (outcome === "sent") return say("plain", "Went through.");
+export function stepAnswer({ part, outcome, error = "" }: Pick<Step, "part" | "outcome" | "error">): Said {
+  if (outcome === "sent") return part === "theft" ? say("bad", "Went through.", "The thief had the XLM.") : say("plain", "");
   if (outcome === "failed") return say("good", "Failed on the ledger.", closed(error));
   return say("good", "Refused before it was sent.", closed(error));
 }
@@ -132,25 +125,3 @@ export function loanSummary(loan: Record<"collateral" | "debt", Holding[]>, heal
 
 export const openingStopped = (error: string): Said =>
   say("bad", "Not finished.", closed(error), "What is done stays done. Press the button to go on from here.");
-
-const DEEDS: Record<number, { did: string; would: string; job: string }> = {
-  [REQUEST.repay]: { did: "repaid", would: "repay", job: "" },
-  [REQUEST.supplyCollateral]: { did: "added", would: "add", job: " as collateral" },
-};
-const CANCELLED = { did: "cancelled the liquidation", would: "cancel the liquidation" };
-
-/** What the requests do for the loan. The one that only makes Blend check the loan is left out. */
-function deeds(requests: Request[], tokens: Tokens, tense: "did" | "would"): string {
-  return requests
-    .flatMap(({ request_type, address, amount }) => {
-      if (request_type === REQUEST.cancelAuction) return [CANCELLED[tense]];
-      const deed = DEEDS[request_type];
-      return deed ? [`${deed[tense]} ${tokenText(amount, address, tokens)}${deed.job}`] : [];
-    })
-    .join(" and ");
-}
-
-function tokenText(units: bigint, asset: string, tokens: Tokens): string {
-  const { symbol, decimals } = tokens[asset]!;
-  return `${amountText(units, decimals)} ${symbol}`;
-}

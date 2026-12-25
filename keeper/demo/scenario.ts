@@ -13,6 +13,7 @@ import { USUAL_THRESHOLDS } from "../src/settings.ts";
 import { address, i128, list, u32 } from "../src/scval.ts";
 import { hasFailed, isSent } from "../src/send.ts";
 import { type Attempt, attempts, expectRefusal, submitCall } from "./attempts.ts";
+import { type Tokens, deeds } from "./deeds.ts";
 import { START_PRICE, deployPool, makeKeys, uploadCode } from "./deploy.ts";
 import { type NewBot, type RunStep, USDC_LIMIT, acceptUsdc, addPlainRule, demoLimits, installGuard, openLoan, ownerOf } from "./loan.ts";
 import type { Progress } from "./progress.ts";
@@ -60,29 +61,31 @@ export async function runDemo(network: Network, progress: Progress, say: (line: 
   const triesOn = ({ account }: Loan) =>
     Object.fromEntries(attempts(contracts, keeper.publicKey(), account).map((a) => [a.id, a])) as Record<Attempt["id"], Attempt>;
   const tries = triesOn(first);
-  const sent = async (id: string, what: string, work: (net: Testnet) => Promise<unknown>): Promise<void> => {
+  const sent = async (part: Step["part"], id: string, what: string, work: (net: Testnet) => Promise<unknown>): Promise<void> => {
     const hash = await step(id, async (net) => {
       await work(net);
       return net.lastHash;
     });
-    record({ id, what, outcome: "sent", hash });
+    record({ id, part, what, outcome: "sent", hash });
   };
-  await sent("A0", `Plain rule: ${tries.steal.what}`, (net) => net.invokeAs(plain, tries.steal));
+  await sent("theft", "A0", `Plain rule: ${tries.steal.what}`, (net) => net.invokeAs(plain, tries.steal));
   record(await step("A1", (net) => stealOnLedger(net, guarded, tries)));
-  /** Records that this call is refused, and stops the demo if it is not. `by` is who has to refuse it. */
-  const refuse = async (by: string, signing: Signing, { id, what, refusedWith, ...call }: Forbidden): Promise<void> => {
+  /** Records that this call is refused, and stops the demo if it is not. The error says who refused it. */
+  const refuse = async (part: Step["part"], signing: Signing, { id, what, refusedWith, ...call }: Forbidden): Promise<void> => {
     const { code, error } = await step(`Attack ${id}`, async (net) => expectRefusal(what, refusedWith, await net.simulateAs(signing, call)));
-    record({ id, what: `${by}: ${what}`, outcome: "refused", code, error });
+    record({ id, part, what, outcome: "refused", code, error });
   };
-  for (const { refusedWith, ...attempt } of Object.values(tries)) {
-    if (refusedWith !== undefined) await refuse("BlendWarden", guarded, { ...attempt, refusedWith });
+  const { steal: _, ...others } = tries;
+  for (const { refusedWith, ...attempt } of Object.values(others)) {
+    if (refusedWith !== undefined) await refuse("attempt", guarded, { ...attempt, refusedWith });
   }
   const tooMuch = [{ request_type: REQUEST.repay, address: contracts.usdc, amount: USDC_LIMIT + 1n }, oneUnitBack(contracts.xlm)];
   const overLimit = { id: "limit", what: "Repay more than the limit", refusedWith: 4211 };
-  await refuse("BlendWarden", guarded, { ...overLimit, ...submitCall(contracts.pool, first.account, tooMuch) });
+  await refuse("attempt", guarded, { ...overLimit, ...submitCall(contracts.pool, first.account, tooMuch) });
 
-  const setXlmPrice = (price: bigint, when: string) =>
-    step(`Price ${when}`, (net) => net.invoke(admin, contracts.oracle, "set_price", [address(contracts.xlm), i128(price)]));
+  const setXlmPrice = (price: bigint) => (net: Testnet) =>
+    net.invoke(admin, contracts.oracle, "set_price", [address(contracts.xlm), i128(price)]);
+  const tokens: Tokens = { [contracts.usdc]: { symbol: "USDC", decimals: 7 }, [contracts.xlm]: { symbol: "XLM", decimals: 7 } };
   const rescue = async (id: string, { account, guardedRule: ruleId }: Loan): Promise<void> => {
     const target = { pool: contracts.pool, guard: contracts.blendGuard, account, ruleId };
     const look = async () => plan(await new Chain(network, target, keeper).snapshot(), USUAL_THRESHOLDS);
@@ -96,25 +99,25 @@ export async function runDemo(network: Network, progress: Progress, say: (line: 
       return (await net.land(id, submit, isSent)).hash;
     });
     const after = await step(`${id} health`, async () => (await look()).healthBefore);
-    const what = `The bot: ${decision.reason.replaceAll("_", " ")}. Health ${readable(decision.healthBefore)} to ${readable(after)}`;
-    record({ id, what, outcome: "sent", hash });
+    const did = deeds(decision.requests, tokens, "did");
+    const what = `The bot ${did}. Health went from ${readable(decision.healthBefore)} to ${readable(after)}.`;
+    record({ id, part: "rescue", what, outcome: "sent", hash });
   };
 
-  say("\nThe XLM price falls from $0.120 to $0.105");
-  await setXlmPrice(1_050_000n, "falls");
+  say("\nThe bot has to work");
+  await sent("rescue", "fall", "The XLM price falls from $0.120 to $0.105.", setXlmPrice(1_050_000n));
   await rescue("P1", first);
 
-  say("\nThe price falls to $0.095, and the second loan can be liquidated");
-  await setXlmPrice(950_000n, "falls again");
+  await sent("rescue", "crash", "The price falls to $0.095. Now anyone may start to liquidate the second loan.", setXlmPrice(950_000n));
   // This is within BlendWarden's limits. But the last request makes Blend look at the loan, and Blend says no.
   const tooLittle = { id: "small", what: "Repay only 10 USDC, too little to make the loan healthy", refusedWith: 1205 };
-  await refuse("Blend", { account: second.account, ruleId: second.guardedRule, signer: keeper }, { ...triesOn(second).repay, ...tooLittle });
-  await sent("L1", "A liquidation auction starts. Anyone may do this.", (net) =>
+  await refuse("rescue", { account: second.account, ruleId: second.guardedRule, signer: keeper }, { ...triesOn(second).repay, ...tooLittle });
+  await sent("rescue", "L1", "A liquidation auction starts. Anyone may do this.", (net) =>
     net.invoke(admin, contracts.pool, "new_auction", auctionOf(contracts, second.account)));
   await rescue("P2", second);
 
   // Healthy again, so that visitors of the web page can open loans of their own.
-  await setXlmPrice(START_PRICE, "recovers");
+  await step("Price recovers", setXlmPrice(START_PRICE));
 
   return {
     network: "testnet",
@@ -132,8 +135,8 @@ async function stealOnLedger(net: Testnet, guarded: Signing, { steal, repay }: R
   const outcome = await net.land("A1", () => net.sendUnchecked(guarded, steal, repay), hasFailed);
   const what = `BlendWarden: ${steal.what}, sent to the ledger anyway`;
   const { hash, error } = outcome;
-  if (outcome.status === "trouble") return { id: "A1", what, outcome: "failed", hash, error };
-  return { id: "A1", what, outcome: "failed", hash, ...expectRefusal(steal.what, steal.refusedWith!, outcome) };
+  if (outcome.status === "trouble") return { id: "A1", part: "theft", what, outcome: "failed", hash, error };
+  return { id: "A1", part: "theft", what, outcome: "failed", hash, ...expectRefusal(steal.what, steal.refusedWith!, outcome) };
 }
 
 function auctionOf({ usdc, xlm }: Contracts, account: string) {

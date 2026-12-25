@@ -1,5 +1,6 @@
 /** Runs the real bot in this tab, and hands over the settings to run it elsewhere. */
 
+import type { Tokens } from "../../demo/deeds.ts";
 import { Chain, type Target } from "../../src/chain.ts";
 import { messageOf } from "../../src/errors.ts";
 import { type Plan, SCALE, type Thresholds, plan } from "../../src/plan.ts";
@@ -7,7 +8,7 @@ import { type Outcome, isOpen, isSent } from "../../src/send.ts";
 import { writeSettings } from "../../src/settings.ts";
 import { byId, contractLink, el, onClick, spoken, transactionLink } from "./dom.ts";
 import type { OpenLoan } from "./loan.ts";
-import { type Said, type Tokens, botReport, healthText, roundStopped, whyIdle } from "./words.ts";
+import { type Said, botReport, healthText, roundStopped, whyIdle } from "./words.ts";
 
 /** The bot aims this much higher than the health at which it acts. */
 const HEADROOM = SCALE / 10n;

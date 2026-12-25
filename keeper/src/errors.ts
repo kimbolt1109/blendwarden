@@ -3,6 +3,8 @@
 import { xdr } from "@stellar/stellar-sdk";
 
 export const KNOWN_ERRORS: Readonly<Record<number, string>> = {
+  9: "The token: the pool may not take that much, because the allowance is used up or has ended",
+  10: "The token: the account does not hold that much",
   1200: "Blend: this request does not fit the loan, for example because no auction is open",
   1205: "Blend: the loan would still be unhealthy",
   1206: "Blend: this pool status does not allow it",
@@ -13,9 +15,9 @@ export const KNOWN_ERRORS: Readonly<Record<number, string>> = {
   1220: "Blend: the pool takes no more of this token",
   1223: "Blend: this token is closed for new collateral",
   1224: "Blend: the collateral would be worth less than the pool's minimum",
-  3000: "The account has no rule with this number",
-  3002: "The key's rule does not cover this contract",
-  3016: "The key does not belong to this rule",
+  3000: "The account: it has no rule with this number",
+  3002: "The account: the key's rule does not cover this contract, or has ended",
+  3016: "The account: the key does not belong to this rule",
   4201: "BlendWarden: not installed",
   4202: "BlendWarden: nobody signed",
   4203: "BlendWarden: not the pool this rule is for",

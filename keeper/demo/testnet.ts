@@ -31,6 +31,8 @@ import {
 import { TESTNET_RPC } from "../src/settings.ts";
 
 const ATTEMPTS = 3;
+/** Three pauses are as long as a ledger, so every server has the last transaction by then. */
+const PAUSES_BETWEEN = 3;
 
 export type Call = Pick<CallToAuthorize, "contract" | "functionName" | "args">;
 
@@ -70,6 +72,7 @@ export class Testnet {
       const isKnown = outcome.status === "refused" || outcome.fate !== "unknown";
       const hasEnded = outcome.hash !== undefined && !isOpen(outcome) && isKnown;
       if (!hasEnded || left === 1) throw new Error(`Stopped at "${name}": ${outcome.error}`);
+      for (let paused = 0; paused < PAUSES_BETWEEN; paused++) await this.network.pause();
     }
   }
 

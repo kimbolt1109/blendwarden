@@ -63,6 +63,19 @@ that a call with a closing request can run into:
 | 1205 | `InvalidHf` | the loan would still be unhealthy after the call. Blend wants a health of at least 1.00001 |
 | 1206 | `InvalidPoolStatus` | the pool's status does not allow this |
 | 1207 | `InvalidUtilRate` | the token is lent out to the last unit, so not even one unit can be withdrawn |
+| 1210 | `InvalidPrice` | the pool's oracle has no price for a token, or only one that is more than a day old |
 | 1212 | `AuctionInProgress` | a liquidation auction is open, so only a call that also cancels it can go through |
 | 1217 | `InvalidBTokenBurnAmount` | the withdrawal names a token that is not collateral of this loan |
+| 1220 | `ExceededSupplyCap` | the pool takes no more of this token as collateral |
+| 1223 | `ReserveDisabled` | the pool has closed this token for new collateral |
 | 1224 | `MinCollateralNotMet` | the collateral counts for less than the pool's minimum, and a debt is left |
+
+## The token: 9 and 10
+
+Blend collects the tokens itself, so the token's own contract has the last word. These are the
+codes of Stellar's built-in token contract, which USDC and XLM use:
+
+| Code | Name | What it means |
+|---|---|---|
+| 9 | `AllowanceError` | the pool may not take that much. The allowance is used up or has ended |
+| 10 | `BalanceError` | the account does not hold that much |

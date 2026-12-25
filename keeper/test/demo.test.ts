@@ -14,7 +14,7 @@ import { type RunStep, openLoan } from "../demo/loan.ts";
 import { Progress } from "../demo/progress.ts";
 import type { Report } from "../demo/report.ts";
 import { runDemo } from "../demo/scenario.ts";
-import { checkEnvFile, guardAccount, openTrial, writeEnvFile } from "../demo/setup.ts";
+import { checkEnvFile, guardAccount, openTrial, removeGuard, writeEnvFile } from "../demo/setup.ts";
 import { Testnet } from "../demo/testnet.ts";
 import { Chain } from "../src/chain.ts";
 import { Network } from "../src/network.ts";
@@ -51,25 +51,32 @@ test("every attack is stopped for the expected reason, one of them on the ledger
   assert.deepEqual(report.steps.map(({ id, outcome, code }) => [id, outcome, code]), [
     ["A0", "sent", undefined],
     ["A1", "failed", 4206],
-    ["steal", "refused", 4206],
     ["borrow", "refused", 4206],
     ["weaken", "refused", 4209],
     ["transfer", "refused", 3002],
     ["push", "refused", 4210],
     ["unchecked", "refused", 4214],
     ["limit", "refused", 4211],
+    ["fall", "sent", undefined],
     ["P1", "sent", undefined],
+    ["crash", "sent", undefined],
     ["small", "refused", 1205],
     ["L1", "sent", undefined],
     ["P2", "sent", undefined],
   ]);
   for (const { outcome, hash } of report.steps) assert.equal(hash !== undefined, outcome !== "refused");
+  const whoRefused = report.steps.filter(({ part }) => part === "attempt").map(({ id, error }) => [id, error!.split(":")[0]]);
+  assert.deepEqual(whoRefused, [["borrow", "BlendWarden"], ["weaken", "BlendWarden"], ["transfer", "The account"], ["push", "BlendWarden"], ["unchecked", "BlendWarden"], ["limit", "BlendWarden"]]);
 });
 
 test("the bot rescues both loans", () => {
   const [first, second] = ["P1", "P2"].map((step) => report.steps.find(({ id }) => id === step)!.what);
-  assert.match(first!, /^The bot: repay\. Health 1\.002 to 1\.25\d$/);
-  assert.match(second!, /^The bot: repay and cancel auction\. Health 0\.967 to 1\.2[45]\d$/);
+  assert.match(first!, /^The bot repaid 111\.\d+ USDC\. Health went from 1\.002 to 1\.25\d\.$/);
+  assert.match(second!, /^The bot repaid \d+(\.\d+)? USDC.* and cancelled the liquidation\. Health went from 0\.967 to 1\.2[45]\d\.$/);
+  assert.deepEqual(report.steps.filter(({ id }) => ["fall", "crash"].includes(id)).map(({ what }) => what), [
+    "The XLM price falls from $0.120 to $0.105.",
+    "The price falls to $0.095. Now anyone may start to liquidate the second loan.",
+  ]);
 });
 
 test("the report and the output hold no secret key", () => {
@@ -90,7 +97,7 @@ test("verify finds everything as recorded", async () => {
   const checks = await verify();
   assert.deepEqual(problems(checks), []);
   assert.deepEqual(checks.filter(({ unknown }) => unknown), []);
-  assert.equal(checks.length, 5 + 2 + 10);
+  assert.equal(checks.length, 7 + 2 + 10);
   assert.ok(checks.some(({ what }) => what === "A1 was stopped with this reason: BlendWarden: the money would leave the account (4206)"));
 });
 
@@ -126,7 +133,7 @@ test("verify does not mistake silence for a wrong record", async () => {
   assert.deepEqual(problems(await verify()), []);
   standIn.breakWith((method) => (method === "transactions" ? "unreached" : undefined));
   const found = problems(await verify());
-  assert.equal(found.length, 5 + 1);
+  assert.equal(found.length, 7 + 1);
   for (const problem of found) assert.match(problem, /^no answer from 127\.0\.0\.1/);
 });
 
@@ -257,6 +264,25 @@ test("npm run install-guard: adds the rule, the limits and the allowances, and n
   assert.equal(maxRequests, 4);
   const repayTen = [{ request_type: REQUEST.repay, address: usdc, amount: 10n * ONE }, oneUnitBack(xlm)];
   assert.equal((await chainOf(settings).submit(repayTen)).status, "sent");
+});
+
+test("npm run remove-guard: the bot's key can do nothing any more, and the owner's rule stays", async () => {
+  const { pool, blendGuard, usdc, xlm } = report.contracts;
+  const { owner, account } = await strangersAccount();
+  const env = { OWNER_SECRET: owner.secret(), ACCOUNT_ID: account, POOL_ID: pool, GUARD_ID: blendGuard, REPAY: `${usdc}:120` };
+  const settings = readSettings(parseEnv(await guardAccount(connect(standIn), env, () => {})));
+  const call = [{ request_type: REQUEST.repay, address: usdc, amount: 10n * ONE }, oneUnitBack(xlm)];
+  assert.equal((await chainOf(settings).submit(call)).status, "sent");
+
+  const removal = { OWNER_SECRET: owner.secret(), ACCOUNT_ID: account };
+  await assert.rejects(removeGuard(connect(standIn), { ...removal, RULE_ID: "0" }, () => {}), /the rule that you sign under/);
+  await assert.rejects(removeGuard(connect(standIn), { ...removal, RULE_ID: "7" }, () => {}), /\(3000\)/);
+  const lines: string[] = [];
+  await removeGuard(connect(standIn), { ...removal, RULE_ID: "1" }, (line) => lines.push(line));
+  assert.match(lines.join(), /Rule 1, "BlendWarden", is gone/);
+  assert.doesNotMatch(lines.join(), SECRET_KEY);
+  const refused = await chainOf(settings).submit(call);
+  assert.equal(refused.status === "refused" && refused.code, 3000);
 });
 
 test("npm run install-guard: says what is missing or wrong before it changes anything", async () => {

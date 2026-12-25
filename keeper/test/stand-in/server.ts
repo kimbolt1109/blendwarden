@@ -9,7 +9,7 @@ import type { AddressInfo } from "node:net";
 import { text } from "node:stream/consumers";
 import { Address, Keypair, Networks, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { poolEntry, poolInstance } from "./contracts.ts";
-import { Failure, type Landed, Ledger, type View, idOf, storageOf } from "./ledger.ts";
+import { Failure, type Landed, Ledger, type View, XLM, idOf, storageOf } from "./ledger.ts";
 
 /**
  * What goes wrong with a request: it never arrives, it is handled but the answer gets
@@ -173,7 +173,7 @@ function entryOf(key: xdr.LedgerKey, view: View): xdr.LedgerEntryData | undefine
   if (key.type === "account") {
     const id = StrKey.encodeEd25519PublicKey(key.account.accountId.value.value);
     const account = view.state.get(`account ${id}`) as { sequence: bigint } | undefined;
-    return account && accountEntry(id, account.sequence);
+    return account && accountEntry(id, account.sequence, (view.state.get(`${XLM} balance ${id}`) as bigint | undefined) ?? 0n);
   }
   if (key.type !== "contractData") return undefined;
   const { contract, key: name, durability } = key.contractData;
@@ -186,11 +186,11 @@ function entryOf(key: xdr.LedgerKey, view: View): xdr.LedgerEntryData | undefine
   return val && xdr.LedgerEntryData.contractData(new xdr.ContractDataEntry({ ext: xdr.ExtensionPoint.v0(), contract, key: name, durability, val }));
 }
 
-function accountEntry(id: string, seqNum: bigint): xdr.LedgerEntryData {
+function accountEntry(id: string, seqNum: bigint, balance: bigint): xdr.LedgerEntryData {
   return xdr.LedgerEntryData.account(
     new xdr.AccountEntry({
       accountId: Keypair.fromPublicKey(id).xdrAccountId(),
-      balance: 1n,
+      balance,
       seqNum,
       numSubEntries: 0,
       inflationDest: null,

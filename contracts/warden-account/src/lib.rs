@@ -1,6 +1,6 @@
 #![no_std]
-//! The OpenZeppelin v0.8.0 smart account, unmodified, with a constructor that
-//! creates the owner's admin rule.
+//! A thin contract around OpenZeppelin's `stellar-accounts` 0.8.0, which it uses
+//! unchanged. Its own part is a constructor that creates the owner's admin rule.
 
 use soroban_sdk::{
     auth::{Context, CustomAccountInterface},

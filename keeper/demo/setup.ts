@@ -5,7 +5,8 @@ import { Keypair, Networks, StrKey } from "@stellar/stellar-sdk";
 import { readContract } from "../src/chain.ts";
 import type { Network } from "../src/network.ts";
 import { SCALE, type Thresholds } from "../src/plan.ts";
-import { type Environment, USUAL_THRESHOLDS, required, writeSettings } from "../src/settings.ts";
+import { u32 } from "../src/scval.ts";
+import { type Environment, USUAL_THRESHOLDS, required, wholeNumber, writeSettings } from "../src/settings.ts";
 import { type RunStep, type TokenLimit, demoLimits, installGuard, openLoan, ownerOf } from "./loan.ts";
 import type { Report } from "./report.ts";
 import { type Signing, Testnet } from "./testnet.ts";
@@ -31,10 +32,10 @@ export async function openTrial(network: Network, { contracts, wasmSha256 }: Pic
 
 /** Adds a new bot key to a smart account that already exists. Returns the bot's settings. */
 export async function guardAccount(network: Network, env: Environment, say: Say): Promise<string> {
-  const { passphrase } = await network.server.getNetwork();
-  if (passphrase !== Networks.TESTNET) throw new Error("This only works on Stellar's test network. BlendWarden is unaudited.");
-  const [account, pool, guard] = ["ACCOUNT_ID", "POOL_ID", "GUARD_ID"].map((name) => contractId(env, name)) as [string, string, string];
-  const owner: Signing = { account, ruleId: Number(env.OWNER_RULE_ID ?? 0), signer: Keypair.fromSecret(required(env, "OWNER_SECRET")) };
+  await onlyTestnet(network);
+  const [pool, guard] = [contractId(env, "POOL_ID"), contractId(env, "GUARD_ID")];
+  const owner = readOwner(env);
+  const { account } = owner;
   const limits = await readLimits(network, env);
 
   const step = stepsOf(network, say);
@@ -42,6 +43,28 @@ export async function guardAccount(network: Network, env: Environment, say: Say)
   await step("New bot key funded with test XLM", (net) => net.fund(bot.publicKey()));
   const ruleId = await installGuard(step, { owner, bot: bot.publicKey(), pool, blendGuard: guard }, limits);
   return writeSettings({ rpcUrl: network.url, target: { pool, account, guard, ruleId }, keeper: bot, thresholds: USUAL_THRESHOLDS });
+}
+
+/** Takes a bot's rule off a smart account. From then on its key can do nothing there. */
+export async function removeGuard(network: Network, env: Environment, say: Say): Promise<void> {
+  await onlyTestnet(network);
+  const owner = readOwner(env);
+  const id = wholeNumber("RULE_ID", required(env, "RULE_ID"), 0);
+  if (id === owner.ruleId) throw new Error(`Rule ${id} is the rule that you sign under. Without it you could lose the account.`);
+  const { name } = (await readContract(network, owner.account, "get_context_rule", [u32(id)])) as { name: string };
+  const call = { contract: owner.account, functionName: "remove_context_rule", args: [u32(id)] };
+  await new Testnet(network).invokeAs(owner, call);
+  say(`Rule ${id}, "${name}", is gone. Its key can do nothing on this account any more.`);
+}
+
+async function onlyTestnet(network: Network): Promise<void> {
+  const { passphrase } = await network.server.getNetwork();
+  if (passphrase !== Networks.TESTNET) throw new Error("This only works on Stellar's test network. BlendWarden is unaudited.");
+}
+
+function readOwner(env: Environment): Signing {
+  const signer = Keypair.fromSecret(required(env, "OWNER_SECRET"));
+  return { account: contractId(env, "ACCOUNT_ID"), ruleId: Number(env.OWNER_RULE_ID ?? 0), signer };
 }
 
 /** Stops if somebody else wrote this settings file. */

@@ -63,7 +63,7 @@ export function required(env: Environment, name: string): string {
   return value;
 }
 
-function wholeNumber(name: string, value: string, least: number): number {
+export function wholeNumber(name: string, value: string, least: number): number {
   if (!/^\d{1,9}$/.test(value) || Number(value) < least) throw new Error(`${name} must be a whole number from ${least}.`);
   return Number(value);
 }

@@ -11,6 +11,8 @@ export interface Loan {
 
 export interface Step {
   id: string;
+  /** The theft that was sent under both rules, what else the thief tried, and the bot at work. */
+  part: "theft" | "attempt" | "rescue";
   what: string;
   /**
    * "sent": it is on the ledger and worked. "failed": it is on the ledger, and a contract

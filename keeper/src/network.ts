@@ -40,7 +40,7 @@ export class Network {
       if (why) await this.pause();
       try {
         const answer = await question();
-        if (answer.latestLedger >= this.oldest) return answer;
+        if (!this.isBehind(answer)) return answer;
         why = `it is at ledger ${answer.latestLedger}, and we need ${this.oldest}`;
       } catch (error) {
         why = messageOf(error);
@@ -73,17 +73,24 @@ export class Network {
     return entries[0]?.val;
   }
 
-  /**
-   * The number of the account's last transaction, or undefined when there is no such
-   * account. The SDK's getAccount says "not found" about every network fault too.
-   */
+  /** The server that gave this answer has not seen the newest ledger that we know of. */
+  isBehind(answer: { latestLedger: number }): boolean {
+    return answer.latestLedger < this.oldest;
+  }
+
+  /** The number of the account's last transaction, or undefined when there is no such account. */
   async sequence(id: string): Promise<string | undefined> {
+    return (await this.account(id))?.sequence;
+  }
+
+  /** An ordinary account. The SDK's getAccount says "not found" about every network fault too. */
+  async account(id: string): Promise<{ sequence: string; balance: bigint } | undefined> {
     const accountId = Keypair.fromPublicKey(id).xdrAccountId();
     const key = xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId }));
     const { entries, latestLedger } = await this.ask(() => this.server.getLedgerEntries(key));
     // Whatever is read next has to include the transactions counted here.
     this.notBefore(latestLedger);
     const found = entries[0]?.val;
-    return found?.type === "account" ? found.account.seqNum.toString() : undefined;
+    return found?.type === "account" ? { sequence: found.account.seqNum.toString(), balance: found.account.balance } : undefined;
   }
 }

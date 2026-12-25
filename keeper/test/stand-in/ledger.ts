@@ -86,7 +86,7 @@ function describe(value: xdr.ScVal): string {
 
 const { ScError, ScErrorCode, ScVal } = xdr;
 const NETWORK_ID = hash(new TextEncoder().encode(Networks.TESTNET));
-const XLM = Asset.native().contractId(Networks.TESTNET);
+export const XLM = Asset.native().contractId(Networks.TESTNET);
 const START_BALANCE = 10_000n * 10_000_000n;
 
 export class Ledger {

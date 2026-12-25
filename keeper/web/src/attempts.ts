@@ -5,7 +5,8 @@ import { demoLimits } from "../../demo/loan.ts";
 import { Testnet } from "../../demo/testnet.ts";
 import { byId, el, onClick, spoken } from "./dom.ts";
 import type { OpenLoan } from "./loan.ts";
-import { amountText, attemptAnswer } from "./words.ts";
+import { amountText } from "../../demo/deeds.ts";
+import { attemptAnswer } from "./words.ts";
 
 const RULES = { plainRule: "Plain rule", guardedRule: "BlendWarden rule" } as const;
 

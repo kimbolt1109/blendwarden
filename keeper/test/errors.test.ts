@@ -18,12 +18,16 @@ test("every error that BlendWarden can give has words of its own, and there are 
   assert.equal(new Set(known.map((code) => KNOWN_ERRORS[code])).size, known.length);
 });
 
-test("every other error that has words exists in Blend's pool or in the smart account", () => {
+/** Stellar's own token contract is part of the network, so no file here lists its errors. */
+const isToken = (code: number) => explain(code).startsWith("The token: ");
+
+test("every other error that has words exists in Blend's pool or in the smart account, or is the token's", () => {
+  assert.deepEqual(known.filter(isToken), [9, 10]);
   const isBlend = (code: number) => explain(code).startsWith("Blend: ");
   const pool = errorsOf("pool");
   assert.deepEqual(known.filter(isBlend).filter((code) => !pool.includes(code)), []);
   const account = errorsOf("warden_account");
-  const others = known.filter((code) => !isBlend(code) && code < 4200);
+  const others = known.filter((code) => !isBlend(code) && !isToken(code) && code < 4200);
   assert.ok(others.length > 0);
   assert.deepEqual(others.filter((code) => !account.includes(code)), []);
 });

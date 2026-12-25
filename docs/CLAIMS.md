@@ -86,6 +86,8 @@ stellar contract invoke --id CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNN
 |---|---|---|
 | 26 | The TypeScript keeper signs exactly the bytes that the Stellar host accepted | `keeper/test/authorize.test.ts`, `vector::the_pool_accepts_the_entries_the_typescript_keeper_must_build` |
 | 27 | The keeper stays within balance, allowance and limits, and always ends its call with a closing request | `keeper/test/plan.test.ts`: 20,000 random loans |
+| 28 | It does not pass for a bot that could help when it cannot: it warns before its rule, allowance or fee money runs out, and `--once` ends with exit code 1 | `keeper/test/ready.test.ts`, `keeper/test/start.test.ts` |
+| 29 | A server that is a ledger behind does not stop the demo, and no fault makes a call land twice | `keeper/test/send.test.ts` |
 
 ## Not claimed
 

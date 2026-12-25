@@ -171,8 +171,9 @@ async function follow(network: Network, transaction: Transaction, isNew: boolean
   while (true) {
     if (!isAccepted) {
       const answer = await answerTo(network.server.sendTransaction(transaction));
-      // Once a copy may have arrived, an objection proves nothing: that copy may have used up the sequence number.
-      if (answer?.status === "ERROR" && !mayHaveArrived) {
+      // An objection proves nothing once a copy may have arrived, because that copy may have used up the sequence
+      // number. Nor does it if the server is behind: it does not know our last transaction yet.
+      if (answer?.status === "ERROR" && !mayHaveArrived && !network.isBehind(answer)) {
         const error = `The network did not take the transaction (${answer.errorResult?.result.type ?? "no reason given"}).`;
         return { status: "trouble", hash, fate: "dropped", error };
       }

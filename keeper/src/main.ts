@@ -2,7 +2,8 @@
  * Watches one loan and prints one JSON line per decision.
  *
  *   npm start                  watch and act
- *   npm start -- --once        one round, with exit code 1 if something went wrong
+ *   npm start -- --once        one round, with exit code 1 if something went wrong, if the
+ *                              loan needs help that the bot cannot give, or if its rule has ended
  *   npm start -- --dry-run     decide, but send nothing
  */
 
@@ -12,6 +13,7 @@ import { Chain } from "./chain.ts";
 import { messageOf } from "./errors.ts";
 import { Network } from "./network.ts";
 import { type Amount, SCALE, plan } from "./plan.ts";
+import { isRuleOver, warnings } from "./ready.ts";
 import { type Outcome, isOpen, isSent } from "./send.ts";
 import { type Settings, readSettings } from "./settings.ts";
 
@@ -33,7 +35,7 @@ do {
   else await sleep(Math.max(0, intervalMs - (Date.now() - started)));
 } while (!isOnce);
 
-/** False when a call was refused or got lost. */
+/** False when a call was refused or got lost, and when the bot could not have helped. */
 async function round(): Promise<boolean> {
   const earlier = await chain.settle();
   if (earlier) print({ decision: "look_up_last_call", ...summary(earlier) });
@@ -41,6 +43,7 @@ async function round(): Promise<boolean> {
 
   const snapshot = await chain.snapshot();
   const decision = plan(snapshot, thresholds);
+  const ahead = warnings(snapshot);
   const outcome = decision.requests.length > 0 && !isDryRun ? await chain.submit(decision.requests) : undefined;
   print({
     ledger: snapshot.ledger,
@@ -53,8 +56,11 @@ async function round(): Promise<boolean> {
     ...(decision.missing.length > 0 ? { missingToRepay: decision.missing.map(inTokens) } : {}),
     requests: decision.requests.map((r) => ({ ...r, amount: r.amount.toString() })),
     ...(outcome ? summary(outcome) : { status: decision.requests.length > 0 ? "dry_run" : "nothing_to_send" }),
+    ...(ahead.length > 0 ? { warnings: ahead } : {}),
   });
-  return !outcome || isSent(outcome);
+  if (outcome) return isSent(outcome);
+  const isHelpless = decision.requests.length === 0 && decision.reason !== "healthy" && decision.reason !== "no_debt";
+  return !isHelpless && !isRuleOver(snapshot);
 }
 
 function summary(outcome: Outcome): Record<string, unknown> {

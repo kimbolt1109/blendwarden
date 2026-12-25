@@ -371,6 +371,14 @@ const wardenAccount: Contract = {
     return rule;
   },
 
+  get_context_rule: (e, { context_rule_id }: { context_rule_id: number }) => e.get<Rule>(`rule ${context_rule_id}`) ?? e.refuse("ContextRuleNotFound"),
+
+  remove_context_rule(e, { context_rule_id }: { context_rule_id: number }) {
+    e.requireAuth(e.self);
+    if (!e.get<Rule>(`rule ${context_rule_id}`)) e.refuse("ContextRuleNotFound");
+    e.set(`rule ${context_rule_id}`, undefined);
+  },
+
   __check_auth(e, { signature_payload, signatures, auth_contexts }: {
     signature_payload: Uint8Array;
     signatures: { context_rule_ids: number[]; signers: [Signer, Uint8Array][] };

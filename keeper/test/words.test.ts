@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Outcome, Trouble } from "../src/send.ts";
 import { type Plan, REQUEST, type Reason, SCALE } from "../src/plan.ts";
+import { amountText } from "../demo/deeds.ts";
 import * as words from "../web/src/words.ts";
 
 const tokens = { USDC: { symbol: "USDC", decimals: 7 }, XLM: { symbol: "XLM", decimals: 7 } };
@@ -161,13 +162,14 @@ test("an attempt: what helps the owner is good news when it passes, a theft is g
 
 test("a recorded step was sent, failed on the ledger, or was refused before it was sent", () => {
   const error = "BlendWarden: the money would leave the account (4206)";
-  assert.deepEqual(words.stepAnswer({ outcome: "sent" }), { tone: "plain", lead: "Went through.", rest: "" });
-  assert.deepEqual(words.stepAnswer({ outcome: "failed", error }), {
+  assert.deepEqual(words.stepAnswer({ part: "theft", outcome: "sent" }), { tone: "bad", lead: "Went through.", rest: "The thief had the XLM." });
+  assert.deepEqual(words.stepAnswer({ part: "rescue", outcome: "sent" }), { tone: "plain", lead: "", rest: "" });
+  assert.deepEqual(words.stepAnswer({ part: "theft", outcome: "failed", error }), {
     tone: "good",
     lead: "Failed on the ledger.",
     rest: "BlendWarden: the money would leave the account (4206).",
   });
-  assert.deepEqual(words.stepAnswer({ outcome: "refused", error }), {
+  assert.deepEqual(words.stepAnswer({ part: "attempt", outcome: "refused", error }), {
     tone: "good",
     lead: "Refused before it was sent.",
     rest: "BlendWarden: the money would leave the account (4206).",
@@ -189,8 +191,8 @@ test("what a loan consists of", () => {
 
 test("numbers: health is rounded down, small amounts do not become 0", () => {
   assert.equal(words.healthText(10_999_999n), "1.09");
-  assert.equal(words.amountText(1n, 7), "0.0000001");
-  assert.equal(words.amountText(12_345_678_900n, 7), "1,234.57");
+  assert.equal(amountText(1n, 7), "0.0000001");
+  assert.equal(amountText(12_345_678_900n, 7), "1,234.57");
 });
 
 test("when opening a loan stops half way", () => {

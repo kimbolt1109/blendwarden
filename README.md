@@ -1,6 +1,7 @@
 # BlendWarden
 
 **A bot key that can save your Blend loan, and can move your money nowhere but into that loan.**
+A stolen key cannot send your tokens to anyone. It can still put some of them at risk, up to an amount you choose.
 
 If you borrow on [Blend](https://blend.capital) and prices fall, your loan can be liquidated,
 day or night. A bot can watch it for you, but the bot needs a key, and keys leak. Under a
@@ -17,37 +18,41 @@ limits you set:
 
 (It can also collect your BLND rewards into your account, if you allow that.)
 
-**Every call that changes the loan must also leave it healthy.** The guard cannot ask Blend about that,
-because Stellar lets no contract be called while it is still running. So it makes Blend
-answer. Such a call has to end with a request after which Blend checks the loan: cancel the
-liquidation, or withdraw one unit of collateral, a ten-millionth of a token, back into your
-own account. If the loan is not healthy at that point, Blend refuses the whole call.
+**Every call that changes the loan must also leave it healthy.** Blend does not check that after
+a repayment or after added collateral, but it does after a withdrawal and after a cancelled
+liquidation. So the guard wants one of these at the end of the call: cancel the liquidation, or
+withdraw one unit of collateral, a ten-millionth of a token, back into your own account. If the
+loan is not healthy at that point, Blend refuses the whole call. The guard cannot simply ask
+Blend, because Stellar lets no contract be called while it is still running.
 
 ## See it work
 
-This runs Blend v2's mainnet contract code on your machine, with real signatures:
+This runs Blend v2's mainnet contract code on your machine, with real signatures. The first
+time, it compiles for several minutes, up to ten on a slow machine. The tests take half a minute.
 
 ```sh
 cargo test -p harness --test all -- --nocapture
 ```
+
+Below a health of 1.0 a loan can be liquidated: anyone may pay its debt and gets collateral worth
+more than that.
 
 | | What happens | Loan health |
 |---|---|---|
 | **Early rescue** (P1) | XLM falls from $0.120 to $0.105. The bot repays 110 USDC. | 1.221 → 1.069 → **1.268** |
 | **Late rescue** (P2) | XLM falls to $0.095 and a liquidation auction opens. The bot repays 150 USDC and cancels the auction in one call. | 0.967 → **1.231** |
 
-Below 1.0 a loan can be liquidated. The late rescue has to be a single call. Once an auction
-is open, Blend refuses a repay on its own (error 1212), and it refuses to cancel while the
-loan is unhealthy (error 1205).
+The late rescue has to be a single call. Once an auction is open, Blend refuses a repay on its
+own (error 1212), and it refuses to cancel while the loan is unhealthy (error 1205).
 
-The same tests then play the thief, with the bot's real key:
+The same tests then play the thief, with the bot's real key. The plain rule only says "this key
+may call the Blend pool":
 
 | He tries to | Plain rule | BlendWarden |
 |---|---|---|
-| Take what he can get out of the loan | he leaves with 5,822 XLM, worth $699 | refused |
+| Withdraw as much of your collateral as Blend gives out | he leaves with 5,822 XLM, worth $699 | refused |
 | Borrow, flash-loan, lend, or collect a refund elsewhere | works | refused |
-| Raise the bot's limits, or add a rule | the account refuses | the account refuses |
-| Fill a crashed loan with your money, then buy it cheaply | gains $162.75, you lose $275.00 | Blend refuses |
+| Pay your spare tokens into a loan that has already crashed, then liquidate it himself | gains $162.75, you lose $275.00 | Blend refuses |
 
 He cannot empty the account, but he can still do harm. If he moves your spare tokens into
 the loan while it is healthy, and the price crashes after that, part of them is lost. The
@@ -71,11 +76,15 @@ npm start -- --once            # the bot looks at the loan and rescues it
 npm start                      # keeps watching
 ```
 
-For a smart account you already have, `npm run install-guard` adds a guarded bot key to it.
-The top of [install-guard.ts](keeper/demo/install-guard.ts) lists what it needs.
+For a smart account you already have, `npm run install-guard` adds a guarded bot key to it,
+and `npm run remove-guard` takes a stolen one away. The top of
+[install-guard.ts](keeper/demo/install-guard.ts) and [remove-guard.ts](keeper/demo/remove-guard.ts)
+list what they need.
 
 The bot prints one JSON line per round: the loan's health, what it decided and why. It
-simulates each call first, then sends exactly what it simulated.
+simulates each call first, then sends exactly what it simulated. It warns when its rule is about
+to end, when less than one full rescue is left to spend, and when its fee money runs low. With
+`--once` the exit code is 1 if the loan needs help that the bot cannot give.
 
 ## What is proven, and what is not
 
@@ -84,7 +93,7 @@ simulates each call first, then sends exactly what it simulated.
 | The guard's rules | 23 tests, one of them against a second implementation | `cargo test -p blend-guard` |
 | Rescues and attacks: our built contract files against Blend's mainnet code | 50 tests | `cargo test -p harness --test all` |
 | 600 random signed calls: 282 went through, the guard refused 216, Blend or a token refused 102. No value left the account, and no loan was left unhealthy | 1 of these tests | same |
-| The bot's decisions, signatures and recovery from network faults | 130 tests. The signature bytes match ones the Stellar host accepted | `cd keeper && npm test` |
+| The bot's decisions, signatures and recovery from network faults | 145 tests. The signature bytes match ones the Stellar host accepted | `cd keeper && npm test` |
 | Runs on the public test network | **not deployed yet**. Until then `npm run try` and the page's loan do not work | `npm run demo`, then `npm run verify` |
 | Security audit | **none** | The bot refuses to send on mainnet |
 
@@ -105,9 +114,10 @@ sign with the bot's key                   └─ asks your smart account: is thi
 
 - **`contracts/blend-guard`** is the policy, about 320 lines with comments. `rules.rs` holds the
   decision as plain functions without storage or signatures.
-- **`contracts/warden-account`** is OpenZeppelin's smart account, unchanged, so the tests
-  and the demo have one to use. The policy is written for any account built on
-  `stellar-accounts` 0.8.0. This is the one it is tested with.
+- **`contracts/warden-account`** is a thin contract around OpenZeppelin's unchanged library,
+  `stellar-accounts` 0.8.0, so the tests and the demo have an account to use. The policy is
+  written for any account built on that version. This is the one it is tested with, not
+  OpenZeppelin's own published account.
 - **`contracts/demo-oracle`** is a price feed set by hand, only for tests and demo.
 - **`keeper`** is the bot. `plan.ts` decides, without network or key. `keeper/web` is the
   page and `keeper/demo` the test network scripts. Both use the bot's own code.
@@ -119,38 +129,57 @@ sign with the bot's key                   └─ asks your smart account: is thi
 People who borrow on Blend from an OpenZeppelin smart account and want a bot to watch the
 loan. Wallets that give people such accounts can install it for them.
 
-We looked for these borrowers on the main network and found none yet. In the week to
-24 December 2026, 43 accounts borrowed, repaid or added collateral in Blend's pool
-"Fixed v2.1". None was a smart account. In the same week 285 smart accounts changed their
-rules or signers, and none had a Blend loan. The pool is owed $12.5 million, $12.3 million
-of it by one ordinary account. An ordinary account cannot use policies, so today's borrowers
-would first have to move their loan.
+**Nobody can use it today, and we counted to be sure.** In the week to 24 December 2026, on the
+main network ([full result](keeper/research/result-2026-12-24.txt)):
 
-Count again: `cd keeper && node research/borrowers.ts`
+- 43 accounts borrowed, repaid or added collateral in Blend's pool "Fixed v2.1". None was a
+  smart account. An ordinary account cannot use policies, so its owner would first have to
+  move the loan.
+- 285 OpenZeppelin smart accounts changed their rules or signers. None had a Blend loan. We
+  know that 7 of them run OpenZeppelin's v0.8.0 account. Some of the others may too.
+- Three loans were liquidated, for $5.17, $3.03 and $2.08 of debt.
+- On 24 December the pool was owed $12.5 million. One ordinary account owed all but about
+  $170,000 of it.
+
+So this is for the wallets that are giving people smart accounts now. The first of them that
+offers a loan will need to give a bot a key, and the plain rule is the wrong one to hand out.
+
+Count again: `cd keeper && node research/borrowers.ts`, then `node research/smart-accounts.ts`
 
 ## What is new here
 
 Other projects protect Blend loans too. With [Leash](https://github.com/scottof/leash) and
 [Aegis](https://github.com/societyhatematt/aegis), the loan belongs to the project's own
-contract. Leash measures the loan's health itself before and after acting.
-[policyci](https://github.com/neweraXX/policyci) has a policy for standard OpenZeppelin smart
-accounts, as we do. It checks the function, the receiver and the kind of request.
+contract. That has a real advantage: such a contract can measure the loan's health before it
+acts. Leash refuses to touch a healthy loan, and it has limits per period. A policy cannot
+measure that, so with BlendWarden a stolen key can still move your spare tokens into a healthy
+loan, up to the allowance. [policyci](https://github.com/neweraXX/policyci) has a policy for
+standard OpenZeppelin smart accounts, as we do. It checks the function, the receiver and the
+kind of request.
 
-BlendWarden is a policy too, so the loan stays in the owner's own smart account. We found no
-other policy made for saving a loan. It limits tokens and amounts, it can cancel a
-liquidation that has started, and it makes Blend itself confirm that the loan is healthy.
+What BlendWarden adds:
+
+- **The loan stays where it is**, in the owner's own smart account. One signature adds the
+  guard, and one takes it away.
+- **Blend itself confirms every rescue**, through the closing request. No second formula for the
+  loan's health has to agree with Blend's.
+- **It can stop a liquidation that is already running**, by repaying and cancelling in one call.
+
+We found no other policy made for saving a loan.
 
 ## Limits
 
 - The account needs spare tokens. The bot cannot rescue a loan with nothing.
 - There are no partial rescues. A call that would leave the loan unhealthy fails as a whole.
-- Limits are per call. The total ceiling is the token allowance you give the pool.
+- Limits are per call. The total ceiling is the token allowance you give the pool. The
+  scripts set it to one full call, so a rescue that uses it up has to be topped up by you.
+- In our scripts the rule and the allowance end after 1,000,000 ledgers, about two months.
 - A loan with less collateral than the pool's minimum, $5 on the three mainnet pools we
   read on 24 December, can only be paid off or topped up.
 - On a pool that is "on ice", Blend blocks a rescue once an auction is open, so the bot has
   to act early.
 
-[docs/ERRORS.md](docs/ERRORS.md) explains every refusal.
+[docs/ERRORS.md](docs/ERRORS.md) explains the refusals you can run into.
 
 ## Licence
 

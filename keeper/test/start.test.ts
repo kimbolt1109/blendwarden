@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -10,6 +10,7 @@ import { text } from "node:stream/consumers";
 import { setTimeout as sleep } from "node:timers/promises";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { parseEnv } from "node:util";
 import { Networks } from "@stellar/stellar-sdk";
 import { deployPool, makeKeys, uploadCode } from "../demo/deploy.ts";
 import type { RunStep } from "../demo/loan.ts";
@@ -54,6 +55,7 @@ interface Line {
   healthExpected: number;
   requests: { request_type: number }[];
   missingToRepay: { token: string; amount: string }[];
+  warnings?: string[];
 }
 
 /** What the program printed, and its exit code. */
@@ -122,12 +124,27 @@ test("in a crash that its limits cannot make good, the bot sends nothing and say
   const before = poolCalls();
   standIn.ledger.edit(`${contracts.oracle} price ${contracts.xlm}`, 400_000n);
   const { lines, code } = await start(["--once"]);
-  assert.equal(code, 0);
+  assert.equal(code, 1, "whoever watches the exit code has to notice");
   assert.deepEqual([lines[0]!.decision, lines[0]!.status], ["budget_too_small", "nothing_to_send"]);
   const [missing] = lines[0]!.missingToRepay;
   assert.equal(missing!.token, contracts.usdc);
   assert.match(missing!.amount, /^\d+\.\d{7}$/);
   assert.equal(poolCalls(), before);
+});
+
+test("a bot whose rule has ended does not pass for one that watches a healthy loan", async () => {
+  const { ACCOUNT_ID: account, RULE_ID: id } = parseEnv(readFileSync(envFile, "utf8"));
+  const price = `${contracts.oracle} price ${contracts.xlm}`;
+  const rule = `${account} rule ${id}`;
+  const usual = standIn.ledger.now.state.get(rule) as object;
+  standIn.ledger.edit(price, 1_200_000n);
+  for (const [ledgersLeft, code, words] of [[50_000, 0, /ends in about 2 days/], [-1, 1, /has ended/]] as const) {
+    standIn.ledger.edit(rule, { ...usual, valid_until: standIn.ledger.now.sequence + ledgersLeft });
+    const run = await start(["--once"]);
+    assert.deepEqual([run.lines[0]!.decision, run.code], ["healthy", code]);
+    assert.match(run.lines[0]!.warnings!.join(), words);
+  }
+  standIn.ledger.edit(rule, usual);
 });
 
 test("without its settings, the bot says what is missing", async () => {

@@ -1,13 +1,14 @@
 /** Reads a loan from the main network and shows how far XLM can fall. Sends nothing. */
 
 import { Networks, StrKey } from "@stellar/stellar-sdk";
+import type { Tokens } from "../../demo/deeds.ts";
 import { type Loan, readLoan, readPool, readTerms, short } from "../../src/chain.ts";
 import { messageOf } from "../../src/errors.ts";
 import { Network } from "../../src/network.ts";
 import { type Holding, type Plan, SCALE, plan } from "../../src/plan.ts";
 import { USUAL_THRESHOLDS } from "../../src/settings.ts";
 import { byId, el, onClick, spoken } from "./dom.ts";
-import { type Tokens, fallAnswer, forecast, loanSummary } from "./words.ts";
+import { fallAnswer, forecast, loanSummary } from "./words.ts";
 
 const POOL = "CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNNIQWAO";
 const XLM = "CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA";

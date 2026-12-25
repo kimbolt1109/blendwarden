@@ -110,11 +110,11 @@ const attacksOnFile = () => readFileSync(file, "utf8").match(/"step":"Attack /g)
 test("no answer to an attack is not a refusal: the demo stops and continues later", async () => {
   await continueFrom(/A thief has/);
   breakAttacks("unreached");
-  await assert.rejects(run(), /No clear answer to "Withdraw 500 XLM of collateral to the thief"/);
+  await assert.rejects(run(), /No clear answer to "Borrow 10 USDC more and send it to the thief"/);
   assert.equal(attacksOnFile(), 0);
   standIn.breakWith(() => undefined);
   sameAsUsual(await run());
-  assert.equal(attacksOnFile(), 8);
+  assert.equal(attacksOnFile(), 7);
 });
 
 test("an attack that is refused for another reason stops the demo", async () => {

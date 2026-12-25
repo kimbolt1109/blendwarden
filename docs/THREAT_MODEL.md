@@ -142,8 +142,10 @@ call with a quarter of the debt, 175 USDC, is not enough.
 5. Put one key on a guarded rule. If it lists two, either one is enough to act, because
    OpenZeppelin's account leaves that question to the policy. Without a policy it asks for
    both (`either_of_two_keys_on_a_guarded_rule_is_enough`).
-6. Give the rule an end date (A17).
-7. If the key may be stolen, remove the rule. One signature with your own key does it (A10).
+6. Give the rule an end date (A17). `npm run install-guard` sets one, about two months ahead,
+   and the bot warns a week before.
+7. If the key may be stolen, remove the rule. One signature with your own key does it (A10):
+   `cd keeper && npm run remove-guard`.
 
 ## What we trust
 

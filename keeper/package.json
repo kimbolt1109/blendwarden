@@ -11,11 +11,12 @@
     "start": "node --env-file-if-exists=.env src/main.ts",
     "try": "node demo/try.ts",
     "install-guard": "node demo/install-guard.ts",
+    "remove-guard": "node demo/remove-guard.ts",
     "demo": "node demo/run.ts",
     "verify": "node demo/verify.ts",
     "web": "vite web",
     "build": "vite build web",
-    "test": "node --test \"test/*.test.ts\"",
+    "test": "node --test \"test/*.test.ts\" \"research/*.test.ts\"",
     "typecheck": "tsc && tsc -p web"
   },
   "dependencies": {

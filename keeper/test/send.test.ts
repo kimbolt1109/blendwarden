@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
-import { Asset, Keypair, Networks, Operation } from "@stellar/stellar-sdk";
+import { Asset, Keypair, Networks, Operation, xdr } from "@stellar/stellar-sdk";
 import { Testnet } from "../demo/testnet.ts";
 import { type Outbox, type Outcome, isOpen, send, settle } from "../src/send.ts";
 import { address, i128 } from "../src/scval.ts";
@@ -49,7 +49,7 @@ test("a call that works is sent", async () => {
 
 test("a contract's refusal carries its code, and nothing is sent", async () => {
   const outcome = await pay({}, 1_000_000n * 10_000_000n);
-  assert.deepEqual(outcome, { status: "refused", code: 10, error: "A contract refused (10)" });
+  assert.deepEqual(outcome, { status: "refused", code: 10, error: "The token: the account does not hold that much (10)" });
   nothingLanded();
 });
 
@@ -200,11 +200,35 @@ test("a script replaces a lost transaction, but only after its deadline", async 
   landedOnce();
 });
 
+/** One server of the network has not seen the last ledger yet. It takes a while to catch up. */
+const forSeconds = (seconds: number, mishap: Mishap) => {
+  const end = Date.now() + seconds * 1_000;
+  standIn.breakWith((method) => (method === "sendTransaction" && Date.now() < end ? mishap : undefined));
+};
+
+test("a node that is one ledger behind does not know the sequence number yet, and is asked again", async () => {
+  const net = new Testnet(connect(standIn));
+  await net.send(payer, () => transfer(), "transfer");
+  let built = 0;
+  forSeconds(8, "behind");
+  await net.send(payer, () => (built++, transfer()), "transfer");
+  assert.equal(built, 1);
+  assert.deepEqual(standIn.ledger.applied, ["token.transfer", "token.transfer"]);
+});
+
+test("a script waits for the next ledger before it builds a call again", async () => {
+  // This server knows the newest ledger, but the part of it that takes transactions is late.
+  const errorResultXdr = new xdr.TransactionResult({ feeCharged: 0n, result: xdr.TransactionResultResult.txBadSeq(), ext: xdr.TransactionResultExt.v0() }).toXdr("base64");
+  forSeconds(8, { status: "ERROR", hash: "", latestLedger: 1e9, errorResultXdr });
+  await payByScript();
+  landedOnce();
+});
+
 test("a script does not repeat a call that a contract refused", async () => {
   const net = new Testnet(connect(standIn));
   let built = 0;
   const tooMuch = () => (built++, transfer(1_000_000n * 10_000_000n));
-  await assert.rejects(net.send(payer, tooMuch, "transfer"), /A contract refused \(10\)/);
+  await assert.rejects(net.send(payer, tooMuch, "transfer"), /does not hold that much \(10\)/);
   assert.equal(built, 1);
 });
 

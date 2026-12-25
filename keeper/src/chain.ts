@@ -4,6 +4,7 @@ import { PoolUser, PoolV2, Positions, type ReserveConfigV2 } from "@blend-capita
 import { Account, Address, Contract, type Keypair, StrKey, TransactionBuilder, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
 import type { Network } from "./network.ts";
 import type { Budget, Collateral, Holding, Request, Snapshot } from "./plan.ts";
+import type { Readiness } from "./ready.ts";
 import { address, i128, list, struct, symbol, u32 } from "./scval.ts";
 import { type Outbox, type Outcome, send, settle, signedCall, simulationTrouble } from "./send.ts";
 
@@ -35,16 +36,18 @@ export class Chain {
     this.outbox = outbox;
   }
 
-  async snapshot(): Promise<Snapshot & { ledger: number }> {
-    const { pool, account } = this.target;
+  async snapshot(): Promise<Snapshot & Readiness> {
+    const { pool, account, ruleId } = this.target;
     await this.network.awake();
     // This comes before the loan. A call from before a restart may still be on its way. If it lands after
     // this line, it uses up the sequence number, and the call for this snapshot cannot land too.
-    this.sequence = await this.network.sequence(this.keeper.publicKey());
-    const [loan, auction, limits] = await Promise.all([
+    const payer = await this.network.account(this.keeper.publicKey());
+    this.sequence = payer?.sequence;
+    const [loan, auction, limits, rule] = await Promise.all([
       readLoan(this.network, pool, account),
       this.network.entry(auctionKey(pool, account)),
       this.limits(),
+      readContract(this.network, account, "get_context_rule", [u32(ruleId)]) as Promise<{ valid_until?: number | null }>,
     ]);
     const assets = [...new Set([...Object.keys(limits.repay), ...Object.keys(limits.collateral)])];
     const budgets = await Promise.all(assets.map((asset) => this.budget(asset, limits)));
@@ -54,6 +57,8 @@ export class Chain {
       auctionOpen: auction !== undefined,
       maxRequests: limits.max_requests,
       budgets: Object.fromEntries(assets.map((asset, i) => [asset, budgets[i]!])),
+      ruleEnds: rule.valid_until ?? null,
+      feeMoney: payer?.balance ?? 0n,
     };
   }
 
