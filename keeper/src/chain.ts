@@ -37,7 +37,8 @@ export class Chain {
 
   async snapshot(): Promise<Snapshot & { ledger: number }> {
     const { pool, account } = this.target;
-    // This comes first. A call from before a restart may still be on its way. If it lands after
+    await this.network.awake();
+    // This comes before the loan. A call from before a restart may still be on its way. If it lands after
     // this line, it uses up the sequence number, and the call for this snapshot cannot land too.
     this.sequence = await this.network.sequence(this.keeper.publicKey());
     const [loan, auction, limits] = await Promise.all([
@@ -102,7 +103,7 @@ export async function readContract(network: Network, contract: string, method: s
     .build();
   const simulation = await network.ask(() => network.server.simulateTransaction(call));
   if (!rpc.Api.isSimulationSuccess(simulation) || !simulation.result) {
-    const why = rpc.Api.isSimulationError(simulation) ? simulationTrouble(simulation.error).error : "no result";
+    const why = rpc.Api.isSimulationError(simulation) ? simulationTrouble(simulation).error : "no result";
     throw new Error(`Could not read ${method} from ${short(contract)}: ${why}`);
   }
   return scValToNative(simulation.result.retval);

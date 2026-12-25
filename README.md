@@ -84,7 +84,7 @@ simulates each call first, then sends exactly what it simulated.
 | The guard's rules | 23 tests, one of them against a second implementation | `cargo test -p blend-guard` |
 | Rescues and attacks: our built contract files against Blend's mainnet code | 50 tests | `cargo test -p harness --test all` |
 | 600 random signed calls: 282 went through, the guard refused 216, Blend or a token refused 102. No value left the account, and no loan was left unhealthy | 1 of these tests | same |
-| The bot's decisions, signatures and recovery from network faults | 122 tests. The signature bytes match ones the Stellar host accepted | `cd keeper && npm test` |
+| The bot's decisions, signatures and recovery from network faults | 128 tests. The signature bytes match ones the Stellar host accepted | `cd keeper && npm test` |
 | Runs on the public test network | **not deployed yet**. Until then `npm run try` and the page's loan do not work | `npm run demo`, then `npm run verify` |
 | Security audit | **none** | The bot refuses to send on mainnet |
 

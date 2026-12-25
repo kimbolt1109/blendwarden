@@ -116,7 +116,7 @@ export async function deployPool(step: RunStep, { admin, issuer, code }: PoolSet
   return { pool, oracle, usdc, xlm, blendGuard, comet, backstop, poolFactory };
 }
 
-/** Rates and factors of the mainnet Fixed v2.1 pool, read on 2026-12-15. */
+/** The collateral and debt factors are those of the mainnet Fixed v2.1 pool on 2026-12-15. The interest rates are made up. */
 function reserve(index: number, reserveFactor: number): xdr.ScVal {
   const numbers = {
     decimals: 7, c_factor: reserveFactor, l_factor: reserveFactor, util: 7_500_000, max_util: 9_500_000,

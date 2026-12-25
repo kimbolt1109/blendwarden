@@ -53,14 +53,15 @@ export class Failure extends Error {
     this.log = log;
   }
 
-  /** The text the RPC server puts into the answer to a simulation. */
+  /**
+   * The text in the answer to a simulation, as the test network's RPC server 30.0.1 gave
+   * it on 26 December 2026. The reason is not in it: that is in the events.
+   */
   report(): string {
-    const top = describe(xdr.ScVal.scvError(this.error));
-    const lines = this.log.map((data, i) => `   ${i}: [Diagnostic Event] topics:[error, ${top}], data:[${data.map(describe).join(", ")}]`);
-    return ["HostError: " + top, "", "Event log (newest first):", ...lines, ""].join("\n");
+    return `HostError: ${describe(xdr.ScVal.scvError(this.error))}`;
   }
 
-  /** The same for a transaction that failed on the ledger, oldest first. */
+  /** The log, oldest first. It comes with a failed simulation and with a transaction that failed on the ledger. */
   events(): xdr.DiagnosticEvent[] {
     return this.log.toReversed().map((data) => {
       const topics = [xdr.ScVal.scvSymbol("error"), xdr.ScVal.scvError(this.error)];

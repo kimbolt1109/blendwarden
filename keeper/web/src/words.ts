@@ -91,6 +91,8 @@ function troubleReport({ error, fate }: Trouble): Said {
       return say("plain", "The call did not get onto the ledger.", closed(error), "Nothing changed. You can press the button again.");
     case "failed":
       return say("plain", "The call failed on the ledger.", closed(error), "Nothing changed.");
+    case "unknown":
+      return say("plain", "Nobody knows if the last call landed.", closed(error), "It cannot land any more. Look at the loan above before you go on.");
     default:
       return say("plain", "No clear answer from the test network.", closed(error), "Nothing was sent.");
   }

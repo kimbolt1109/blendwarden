@@ -117,6 +117,64 @@ test("the network stops answering: the end is open, and nothing else may be sent
   landedOnce();
 });
 
+test("a node that gets no new ledgers: the end is open after a few minutes, not never", async () => {
+  const { sequence: latestLedger, closeTime } = standIn.ledger.now;
+  const still = { status: "NOT_FOUND", latestLedger, latestLedgerCloseTime: String(closeTime), oldestLedger: 1, oldestLedgerCloseTime: "0" };
+  standIn.breakWith((method) => {
+    if (method === "sendTransaction") return { status: "PENDING", hash: "", latestLedger };
+    return method === "getTransaction" ? still : undefined;
+  });
+  const started = Date.now();
+  const outbox: Outbox = {};
+  const outcome = await pay(outbox);
+  assert.ok(isOpen(outcome));
+  assert.match(outcome.status === "trouble" ? outcome.error : "", /no new ledgers/);
+  assert.ok(Date.now() - started < 240_000);
+
+  standIn.breakWith(() => undefined);
+  const end = await settle(connect(standIn), outbox);
+  assert.equal(end?.status === "trouble" && end.fate, "dropped");
+  nothingLanded();
+});
+
+/** A node that was set up ten minutes ago, and knows nothing from before. */
+const forgetful = (): void =>
+  standIn.breakWith((method) => {
+    const { sequence: latestLedger, closeTime } = standIn.ledger.now;
+    const times = { latestLedgerCloseTime: String(closeTime), oldestLedgerCloseTime: String(closeTime - 600) };
+    return method === "getTransaction" ? { status: "NOT_FOUND", latestLedger, oldestLedger: 2, ...times } : undefined;
+  });
+
+test("nobody remembers an old transaction: it is over, so the bot can go on", async () => {
+  const outbox: Outbox = {};
+  standIn.breakWith((method) => (method === "getTransaction" ? "unreached" : undefined));
+  await pay(outbox);
+  passTime(3_600);
+  forgetful();
+  const end = await settle(connect(standIn), outbox);
+  assert.equal(end?.status === "trouble" && end.fate, "unknown");
+  assert.ok(end && !isOpen(end));
+  assert.equal(outbox.envelope, undefined);
+});
+
+test("nobody remembers an old transaction: a script does not send it again", async () => {
+  const outbox: Outbox = {};
+  standIn.breakWith((method) => (method === "getTransaction" ? "unreached" : undefined));
+  await assert.rejects(payByScript(outbox));
+  passTime(3_600);
+  forgetful();
+  await assert.rejects(payByScript(outbox), /nobody knows if the transaction landed/);
+  landedOnce();
+});
+
+test("a node that stands still is noticed before anybody believes its prices", async () => {
+  await connect(standIn).awake();
+  standIn.ledger.before = standIn.ledger.now;
+  standIn.breakWith(() => "behind");
+  passTime(600);
+  await assert.rejects(connect(standIn).awake(), /127\.0\.0\.1:\d+ gets no new ledgers\. Its newest one is 10 minutes old/);
+});
+
 test("a script that stops with an open end finds its transaction when it runs again", async () => {
   const outbox: Outbox = {};
   standIn.breakWith((method) => (method === "getTransaction" ? "unreached" : undefined));

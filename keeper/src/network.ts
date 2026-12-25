@@ -6,6 +6,8 @@ import { messageOf } from "./errors.ts";
 const TRIES = 15;
 const PAUSE_MS = 2_000;
 const ANSWER_WITHIN_MS = 20_000;
+/** A new ledger comes every five or six seconds. */
+const OLDEST_NEWS_SECONDS = 120;
 
 export class Network {
   readonly url: string;
@@ -45,6 +47,19 @@ export class Network {
       }
     }
     throw new Error(`No usable answer from ${new URL(this.url).host}: ${why}`);
+  }
+
+  /**
+   * Throws when the node gets no new ledgers: it still answers, but with old prices.
+   * The question about a transaction that does not exist has the shortest answer with a time in it.
+   */
+  async awake(): Promise<void> {
+    const { latestLedger, latestLedgerCloseTime } = await this.ask(() => this.server.getTransaction("0".repeat(64)));
+    const age = Date.now() / 1000 - Number(latestLedgerCloseTime);
+    if (age > OLDEST_NEWS_SECONDS) {
+      throw new Error(`${new URL(this.url).host} gets no new ledgers. Its newest one is ${Math.round(age / 60)} minutes old, or this computer's clock is wrong.`);
+    }
+    this.notBefore(latestLedger);
   }
 
   async ledger(): Promise<number> {

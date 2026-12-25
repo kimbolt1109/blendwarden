@@ -17,6 +17,7 @@ import { openTrial } from "../demo/setup.ts";
 import { Testnet } from "../demo/testnet.ts";
 import { Network } from "../src/network.ts";
 import { REQUEST } from "../src/plan.ts";
+import { TESTNET_RPC, readSettings } from "../src/settings.ts";
 import { Ledger } from "./stand-in/ledger.ts";
 import { StandIn } from "./stand-in/server.ts";
 
@@ -47,6 +48,7 @@ after(() => {
 interface Line {
   decision: string;
   status: string;
+  error: string;
   healthBefore: number;
   healthExpected: number;
   requests: { request_type: number }[];
@@ -88,6 +90,16 @@ test("npm start -- --once: repays once, and has nothing to do the next time", as
   assert.equal(poolCalls(), before + 1);
 });
 
+test("a bot whose node stands still says so and does not call the loan healthy", async () => {
+  const { sequence: latestLedger, closeTime } = standIn.ledger.now;
+  const times = { latestLedgerCloseTime: String(closeTime - 600), oldestLedgerCloseTime: "0" };
+  standIn.breakWith((method) => (method === "getTransaction" ? { status: "NOT_FOUND", latestLedger, oldestLedger: 1, ...times } : undefined));
+  const { lines, code } = await start(["--once"]);
+  standIn.breakWith(() => undefined);
+  assert.equal(code, 1);
+  assert.deepEqual(lines.map(({ decision, error }) => [decision, /gets no new ledgers/.test(error)]), [["error", true]]);
+});
+
 test("in a crash that its limits cannot make good, the bot sends nothing and says what is missing", async () => {
   const before = poolCalls();
   standIn.ledger.edit(`${contracts.oracle} price ${contracts.xlm}`, 400_000n);
@@ -105,6 +117,15 @@ test("without its settings, the bot says what is missing", async () => {
   assert.equal(code, 1);
   assert.deepEqual(lines, []);
   assert.match(errors, /POOL_ID is not set[^]*npm run try/);
+});
+
+test("a typing mistake in the settings stops the bot before it starts", async () => {
+  const good = { POOL_ID: "C", ACCOUNT_ID: "C", GUARD_ID: "C", RULE_ID: "1", KEEPER_SECRET: secret };
+  assert.equal(readSettings({ ...good, RPC_URL: "", INTERVAL_SECONDS: "" }).rpcUrl, TESTNET_RPC);
+  for (const [name, value] of Object.entries({ RULE_ID: "one", INTERVAL_SECONDS: "5s", RPC_URL: "soroban-testnet.stellar.org", HF_TRIGGER: "1,10" })) {
+    assert.throws(() => readSettings({ ...good, [name]: value }), new RegExp(`^Error: ${name} must be `));
+  }
+  assert.throws(() => readSettings({ ...good, INTERVAL_SECONDS: "0" }), /^Error: INTERVAL_SECONDS must be /);
 });
 
 test("on mainnet, the bot only decides", async () => {

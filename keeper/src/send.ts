@@ -16,6 +16,8 @@ const VALID_SECONDS = 120;
 const VALID_LEDGERS = 60;
 /** Give up on the network after this many questions in a row without an answer. */
 const MOST_SILENCES = 15;
+/** By then a node that gets new ledgers knows what became of a transaction. */
+const KNOWN_AFTER_SECONDS = 60;
 
 export interface Sent {
   status: "sent";
@@ -39,9 +41,10 @@ export interface Trouble {
   /**
    * What became of the transaction, if there was one. "open": it may still land, so
    * send nothing in its place. "dropped": it never will. "failed": it is on the
-   * ledger without effect, and the node does not say why.
+   * ledger without effect, and the node does not say why. "unknown": its time is over,
+   * but no node remembers if it landed. Look at the loan again before you send another.
    */
-  fate?: "open" | "dropped" | "failed";
+  fate?: "open" | "dropped" | "failed" | "unknown";
 }
 
 export type Outcome = Sent | Refused | Trouble;
@@ -81,7 +84,7 @@ export async function simulate(
     const ready = await operation;
     const draft = await build(network, source, [ready], sequence);
     const answer = await network.ask(() => network.server.simulateTransaction(draft));
-    if (rpc.Api.isSimulationError(answer)) return simulationTrouble(answer.error);
+    if (rpc.Api.isSimulationError(answer)) return simulationTrouble(answer);
     if (rpc.Api.isSimulationRestore(answer)) return trouble("Some contract data is archived. It has to be restored first.");
     const transaction = rpc.assembleTransaction(draft, answer).build();
     return { status: "passes", transaction, resources: answer.transactionData.build() };
@@ -151,6 +154,7 @@ export const hasFailed = (outcome: Outcome): outcome is Refused | Trouble =>
 /** Hands over one signed transaction as often as needed and looks for it until its end is known. */
 async function follow(network: Network, transaction: Transaction, isNew: boolean): Promise<Outcome> {
   const hash = toHex(transaction.hash());
+  const open = (reason: string): Trouble => ({ status: "trouble", hash, fate: "open", error: `${reason} The transaction may still land.` });
   let isAccepted = false;
   let mayHaveArrived = !isNew;
   let silences = 0;
@@ -164,7 +168,7 @@ async function follow(network: Network, transaction: Transaction, isNew: boolean
     }
   };
 
-  while (silences < MOST_SILENCES) {
+  while (true) {
     if (!isAccepted) {
       const answer = await answerTo(network.server.sendTransaction(transaction));
       // Once a copy may have arrived, an objection proves nothing: that copy may have used up the sequence number.
@@ -180,16 +184,19 @@ async function follow(network: Network, transaction: Transaction, isNew: boolean
     const end = found && endOf(network, transaction, hash, found);
     if (end) return end;
     silences = found ? 0 : silences + 1;
+    if (silences === MOST_SILENCES) return open(`The network stopped answering (${why}).`);
+    if (found && Date.now() / 1000 > deadlineOf(transaction) + KNOWN_AFTER_SECONDS) return open("The node answers, but it gets no new ledgers.");
   }
-  return { status: "trouble", hash, fate: "open", error: `The network stopped answering (${why}). The transaction may still land.` };
 }
+
+const deadlineOf = (transaction: Transaction): number => Number(transaction.timeBounds?.maxTime);
 
 function endOf(network: Network, transaction: Transaction, hash: string, found: rpc.Api.GetTransactionResponse): Outcome | undefined {
   if (found.status === rpc.Api.GetTransactionStatus.NOT_FOUND) {
-    const deadline = Number(transaction.timeBounds?.maxTime);
+    const deadline = deadlineOf(transaction);
     if (Number(found.latestLedgerCloseTime) < deadline) return undefined;
     if (Number(found.oldestLedgerCloseTime) > deadline - VALID_SECONDS) {
-      return { status: "trouble", hash, fate: "open", error: "The node does not remember that far back, so nobody knows if the transaction landed." };
+      return { status: "trouble", hash, fate: "unknown", error: "The node does not remember that far back, so nobody knows if the transaction landed." };
     }
     return { status: "trouble", hash, fate: "dropped", error: "The transaction did not land in time." };
   }
@@ -202,8 +209,9 @@ function endOf(network: Network, transaction: Transaction, hash: string, found: 
   return { status: "trouble", hash, fate: "failed", error: "The transaction failed on the ledger, and the node does not say why." };
 }
 
-export function simulationTrouble(report: string): Refused | Trouble {
-  const code = refusalCode(report);
+/** The text of the answer names the host's error. The contract's own code may be in the events only. */
+export function simulationTrouble({ error: report, events }: Pick<rpc.Api.SimulateTransactionErrorResponse, "error" | "events">): Refused | Trouble {
+  const code = refusalCode(`${report}\n${reportOf(events)}`);
   if (code !== undefined) return { status: "refused", code, error: explain(code) };
   const line = report.split("\n").find((text) => text.includes("Error(")) ?? report.split("\n")[0]!;
   return trouble(line.trim().slice(0, 200));

@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Outcome } from "../src/send.ts";
+import type { Outcome, Trouble } from "../src/send.ts";
 import { type Plan, REQUEST, type Reason, SCALE } from "../src/plan.ts";
 import * as words from "../web/src/words.ts";
 
@@ -126,13 +126,14 @@ test("the bot stopped before it sent anything", () => {
 });
 
 test("trouble on the network is never called a refusal", () => {
-  const trouble = (fate?: "open" | "dropped" | "failed"): Outcome => ({ status: "trouble", error: "fetch failed", fate });
-  const said = ([undefined, "open", "dropped", "failed"] as const).map((fate) => words.botReport(rescue, trouble(fate), tokens));
+  const trouble = (fate?: Trouble["fate"]): Outcome => ({ status: "trouble", error: "fetch failed", fate });
+  const said = ([undefined, "open", "dropped", "failed", "unknown"] as const).map((fate) => words.botReport(rescue, trouble(fate), tokens));
   assert.deepEqual(said.map(({ lead }) => lead), [
     "No clear answer from the test network.",
     "The bot sent its call, but no answer came back.",
     "The call did not get onto the ledger.",
     "The call failed on the ledger.",
+    "Nobody knows if the last call landed.",
   ]);
   assert.match(said[0]!.rest, /Nothing was sent\.$/);
   assert.match(said[1]!.rest, /^fetch failed\. Press the button again/);

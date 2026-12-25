@@ -67,7 +67,8 @@ export class Testnet {
         return outcome;
       }
       if (outcome.status === "sent") throw new Error(`"${name}" went through and must not have: ${outcome.hash}`);
-      const hasEnded = outcome.hash !== undefined && !isOpen(outcome);
+      const isKnown = outcome.status === "refused" || outcome.fate !== "unknown";
+      const hasEnded = outcome.hash !== undefined && !isOpen(outcome) && isKnown;
       if (!hasEnded || left === 1) throw new Error(`Stopped at "${name}": ${outcome.error}`);
     }
   }

@@ -27,17 +27,17 @@ export function readSettings(env: Environment): Settings {
   };
   checkThresholds(thresholds);
   return {
-    rpcUrl: env.RPC_URL ?? TESTNET_RPC,
+    rpcUrl: address(env.RPC_URL || TESTNET_RPC),
     passphrase: network === "mainnet" ? Networks.PUBLIC : Networks.TESTNET,
     target: {
       pool: required(env, "POOL_ID"),
       account: required(env, "ACCOUNT_ID"),
       guard: required(env, "GUARD_ID"),
-      ruleId: Number(required(env, "RULE_ID")),
+      ruleId: wholeNumber("RULE_ID", required(env, "RULE_ID"), 0),
     },
     keeper: Keypair.fromSecret(required(env, "KEEPER_SECRET")),
     thresholds,
-    intervalMs: Number(env.INTERVAL_SECONDS ?? 5) * 1000,
+    intervalMs: wholeNumber("INTERVAL_SECONDS", env.INTERVAL_SECONDS || "5", 1) * 1000,
   };
 }
 
@@ -61,6 +61,16 @@ export function required(env: Environment, name: string): string {
   const value = env[name];
   if (!value) throw new Error(`${name} is not set.`);
   return value;
+}
+
+function wholeNumber(name: string, value: string, least: number): number {
+  if (!/^\d{1,9}$/.test(value) || Number(value) < least) throw new Error(`${name} must be a whole number from ${least}.`);
+  return Number(value);
+}
+
+function address(url: string): string {
+  if (!/^https?:\/\/\w/.test(url)) throw new Error("RPC_URL must be an address that starts with https://.");
+  return url;
 }
 
 function factor(env: Environment, name: string): bigint | undefined {
