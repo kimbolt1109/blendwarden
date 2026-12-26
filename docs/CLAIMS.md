@@ -93,9 +93,7 @@ stellar contract invoke --id CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNN
 
 ## Not claimed
 
-- That this has run on testnet or mainnet. When the testnet demo has run, its
-  transactions will be in `deployments/testnet.json`, and `npm run verify` will look
-  each one up.
+- That this has run on mainnet.
 - That it is audited or safe for real money.
 - That a stolen key does no harm. See 16 to 19.
 - That it can rescue every loan. It needs spare tokens, an allowance and a keeper

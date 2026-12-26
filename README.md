@@ -13,8 +13,28 @@ limits you set: repay your debt from your own account, add your own tokens as co
 cancel a liquidation that has already started. (It can also collect your BLND rewards into your
 account, if you allow that.)
 
-This is what a thief with the bot's key gets. The plain rule only says "this key may call the
-Blend pool":
+**[Try to rob a loan yourself](https://kimbolt1109.github.io/blendwarden/)**. The page opens a loan
+on Stellar's test network in about a minute, gives you the bot's key, and lets you steal with it. No
+wallet needed.
+
+![The page after seven tries with the bot's key. Five harmful calls go through under the plain rule, and BlendWarden refuses them. Repaying the debt works under both rules](docs/img/two-rules.png)
+
+It also ran from start to end on the test network, on 26 December 2026. Every line is on the public
+ledger:
+
+| | |
+|---|---|
+| The bot's key takes 500 XLM of collateral under a plain rule | [went through](https://stellar.expert/explorer/testnet/tx/0ef8527de88ac9da3c8179dfd54fe9404399f67ab0cbf9439867cf7d84741a7b) |
+| The same call under BlendWarden | [failed](https://stellar.expert/explorer/testnet/tx/37eb5dfa1278f2c16920980e09be96437d5ba10d297564e4f065370594849f55), because the money would leave the account |
+| [XLM falls](https://stellar.expert/explorer/testnet/tx/b717c95ba1fd09d0057098287a6e6c44ffbe3094e2ba9b92c288bcc1731bfcbf) from $0.120 to $0.105. The bot repays 111.14 USDC | [health 1.002 → 1.250](https://stellar.expert/explorer/testnet/tx/6d0e72752f87808b044a771b2b71718bc52c3454c0d2edb117e7baed45df0340) |
+| [XLM falls](https://stellar.expert/explorer/testnet/tx/57ab71a7ea969e5b0bdff40d3d8763e7cd7c5c834e4ba3307d6c6a0a2ea93a8b) to $0.095, and somebody [starts a liquidation](https://stellar.expert/explorer/testnet/tx/8811027133ec99bccbd6237ea95669addf29f8c43449edfa9f3c8fc5b96be9de). The bot repays 126.81 USDC and cancels it in one call | [health 0.967 → 1.250](https://stellar.expert/explorer/testnet/tx/8f8ef12b1e051f2102d505ecdf4f98dd445d4934119adbcb664ec6ddc610d0dd) |
+
+`cd keeper && npm ci && npm run verify` looks up each of these. It also checks that
+[the guard](https://stellar.expert/explorer/testnet/contract/CBQLCTLCGEQZGWBW2QEUGSL3SDAVTKI6FJU665XC4N7WIBCJY22RUBCW)
+and Blend's contracts there run the files in `wasm/`.
+
+This is what a thief with the bot's key gets in our tests. The plain rule only says "this key may
+call the Blend pool":
 
 | He tries to | Plain rule | BlendWarden |
 |---|---|---|
@@ -80,6 +100,9 @@ simulates each call first, then sends exactly what it simulated. It warns when i
 to end, when it cannot spend its full limit any more, and when its fee money runs low. With
 `--once` the exit code is 1 if the loan needs help that the bot cannot give.
 
+Stellar wipes the test network a few times a year. If that has happened, `npm run demo` sets
+everything up again, with new addresses. `npm run keep-live` keeps the contracts from being archived.
+
 ## What is proven, and what is not
 
 | Claim | Status | Check it |
@@ -88,7 +111,7 @@ to end, when it cannot spend its full limit any more, and when its fee money run
 | Rescues and attacks: our built contract files against Blend's mainnet code | 52 tests. Two of them play the testnet demo, with the same contracts, order and amounts | `cargo test -p harness --test all` |
 | 600 random signed calls: 282 went through, the guard refused 216, Blend or a token refused 102. No value left the account, and no loan was left unhealthy | 1 of these tests | same |
 | The bot's decisions, signatures and recovery from network faults | 149 tests. The signature bytes match ones the Stellar host accepted | `cd keeper && npm test` |
-| Runs on the public test network | **not deployed yet**. Until then `npm run try` and the page's loan do not work | `npm run demo`, then `npm run verify` |
+| Runs on the public test network | since 26 December 2026: 7 transactions and 10 contracts in [testnet.json](deployments/testnet.json) | `cd keeper && npm run verify`. `npm run demo` deploys everything again |
 | Security audit | **none** | The bot refuses to send on mainnet |
 
 [docs/CLAIMS.md](docs/CLAIMS.md) links every claim to its test.

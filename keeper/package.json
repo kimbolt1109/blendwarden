@@ -14,6 +14,7 @@
     "remove-guard": "node demo/remove-guard.ts",
     "demo": "node demo/run.ts",
     "verify": "node demo/verify.ts",
+    "keep-live": "node demo/keep-live.ts",
     "web": "vite web",
     "build": "vite build web",
     "test": "node --test \"test/*.test.ts\" \"research/*.test.ts\"",

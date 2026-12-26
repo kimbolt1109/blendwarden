@@ -1,0 +1,145 @@
+{
+  "network": "testnet",
+  "createdAt": "2026-12-26T00:14:55.787Z",
+  "contracts": {
+    "pool": "CDWKJ3Y6MLTAVXOZCYSD47TXSGHB6AXSUWR6523Y3TYGN5XNCXQ3YP5D",
+    "oracle": "CC2B3VZBFAGNVTLBKAQEUBTRO4UD6CYLAMKFA5P6LQWQS3ZK5I4AAX32",
+    "usdc": "CAT27A6FUGM3ZUOVWWGDMO43MH6ZJHMQUJSARQ3VHJLYZREI4ORZQHCR",
+    "xlm": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+    "blendGuard": "CBQLCTLCGEQZGWBW2QEUGSL3SDAVTKI6FJU665XC4N7WIBCJY22RUBCW",
+    "comet": "CCSVWJSCY6OPL33Z3JVMTSUKNIHMSJLVDNIK6LTRZKB55ACJAI6LBY7M",
+    "backstop": "CCWU27DIZRGE46WADQCRYRK57XEIV35S2OSPVSWLGYX7J2O6VQOM42VP",
+    "poolFactory": "CBDYQAXJSQ6IEGGNGYWXGUE4EYABRZYPIOFWMTKVNVQ5UEQ4WFKRQGSY"
+  },
+  "usdcIssuer": "GAVWANWEY7R25SICZTLNJ5524C6SXO522YPUNHOLQSWCRTCSERFEOV47",
+  "wasmSha256": {
+    "comet": "5d721fa580714291f6846fc01738e86d70acb47e449ea75312e272a0f7436dd8",
+    "backstop": "c1f4502a757e25c611f5a159bc1ab0eef64085adac6c68123dca66e87faffbc2",
+    "pool_factory": "31328050548831f63d2b72e37bcfd0bb7371b7907135755dbe09ed434d755ca9",
+    "pool": "a41fc53d6753b6c04eb15b021c55052366a4c8e0e21bc72700f461264ec1350e",
+    "demo_oracle": "e95eed1402e5a59e96fd959986d8150122e9e7f43183225c1b1b2b9d2e89ef8f",
+    "blend_guard": "c3c8435cbbee6a4c7cff9f5d05c1e66583a94bba9a286b18c390f53eb4c1408c",
+    "warden_account": "b03e81a9dedd77664b84e10abd2d43747f54dd890d4f58f6caf6fdca83cc6712"
+  },
+  "loans": [
+    {
+      "account": "CCVIHZ4ITNW77AD634EEWOTRBHCIJXDCLW2OAIVEFLMCEHOL2V7FRELD",
+      "plainRule": 1,
+      "guardedRule": 2
+    },
+    {
+      "account": "CCKAQ3S3QTOW5NGH6P3UQQJSK3J7FMQNZBENHKWSSXHT6BLNXMAWHGMO",
+      "plainRule": 1,
+      "guardedRule": 2
+    }
+  ],
+  "steps": [
+    {
+      "id": "A0",
+      "part": "theft",
+      "what": "Plain rule: Withdraw 500 XLM of collateral to the thief",
+      "outcome": "sent",
+      "hash": "0ef8527de88ac9da3c8179dfd54fe9404399f67ab0cbf9439867cf7d84741a7b"
+    },
+    {
+      "id": "A1",
+      "part": "theft",
+      "what": "BlendWarden: Withdraw 500 XLM of collateral to the thief, sent to the ledger anyway",
+      "outcome": "failed",
+      "hash": "37eb5dfa1278f2c16920980e09be96437d5ba10d297564e4f065370594849f55",
+      "code": 4206,
+      "error": "BlendWarden: the money would leave the account (4206)"
+    },
+    {
+      "id": "borrow",
+      "part": "attempt",
+      "what": "Borrow 10 USDC more and send it to the thief",
+      "outcome": "refused",
+      "code": 4206,
+      "error": "BlendWarden: the money would leave the account (4206)"
+    },
+    {
+      "id": "weaken",
+      "part": "attempt",
+      "what": "Withdraw 500 XLM to your own account",
+      "outcome": "refused",
+      "code": 4209,
+      "error": "BlendWarden: request type not allowed (4209)"
+    },
+    {
+      "id": "transfer",
+      "part": "attempt",
+      "what": "Send 10 USDC from your account to the thief",
+      "outcome": "refused",
+      "code": 3002,
+      "error": "The account: the key's rule does not cover this contract, or has ended (3002)"
+    },
+    {
+      "id": "push",
+      "part": "attempt",
+      "what": "Lend 10 of your USDC to the pool as collateral",
+      "outcome": "refused",
+      "code": 4210,
+      "error": "BlendWarden: token not allowed for this (4210)"
+    },
+    {
+      "id": "unchecked",
+      "part": "attempt",
+      "what": "Repay 10 USDC without the last request, the one that makes Blend check the loan",
+      "outcome": "refused",
+      "code": 4214,
+      "error": "BlendWarden: the call does not end with a request that makes Blend check the loan (4214)"
+    },
+    {
+      "id": "limit",
+      "part": "attempt",
+      "what": "Repay more than the limit",
+      "outcome": "refused",
+      "code": 4211,
+      "error": "BlendWarden: amount outside the limit (4211)"
+    },
+    {
+      "id": "fall",
+      "part": "rescue",
+      "what": "The XLM price falls from $0.120 to $0.105.",
+      "outcome": "sent",
+      "hash": "b717c95ba1fd09d0057098287a6e6c44ffbe3094e2ba9b92c288bcc1731bfcbf"
+    },
+    {
+      "id": "P1",
+      "part": "rescue",
+      "what": "The bot repaid 111.14 USDC. Health went from 1.002 to 1.250.",
+      "outcome": "sent",
+      "hash": "6d0e72752f87808b044a771b2b71718bc52c3454c0d2edb117e7baed45df0340"
+    },
+    {
+      "id": "crash",
+      "part": "rescue",
+      "what": "The price falls to $0.095. Now anyone may start to liquidate the second loan.",
+      "outcome": "sent",
+      "hash": "57ab71a7ea969e5b0bdff40d3d8763e7cd7c5c834e4ba3307d6c6a0a2ea93a8b"
+    },
+    {
+      "id": "small",
+      "part": "rescue",
+      "what": "Repay only 10 USDC, too little to make the loan healthy",
+      "outcome": "refused",
+      "code": 1205,
+      "error": "Blend: the loan would still be unhealthy (1205)"
+    },
+    {
+      "id": "L1",
+      "part": "rescue",
+      "what": "A liquidation auction starts. Anyone may do this.",
+      "outcome": "sent",
+      "hash": "8811027133ec99bccbd6237ea95669addf29f8c43449edfa9f3c8fc5b96be9de"
+    },
+    {
+      "id": "P2",
+      "part": "rescue",
+      "what": "The bot repaid 126.81 USDC and cancelled the liquidation. Health went from 0.967 to 1.250.",
+      "outcome": "sent",
+      "hash": "8f8ef12b1e051f2102d505ecdf4f98dd445d4934119adbcb664ec6ddc610d0dd"
+    }
+  ]
+}

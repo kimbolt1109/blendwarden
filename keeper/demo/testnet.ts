@@ -5,6 +5,7 @@ import {
   type Keypair,
   Networks,
   Operation,
+  SorobanDataBuilder,
   TransactionBuilder,
   hash,
   scValToNative,
@@ -33,6 +34,8 @@ import { TESTNET_RPC } from "../src/settings.ts";
 const ATTEMPTS = 3;
 /** Three pauses are as long as a ledger, so every server has the last transaction by then. */
 const PAUSES_BETWEEN = 3;
+/** A little less than the network allows. With five seconds for a ledger it is 173 days. */
+const LIVE_FOR_LEDGERS = 3_000_000;
 
 export type Call = Pick<CallToAuthorize, "contract" | "functionName" | "args">;
 
@@ -130,6 +133,19 @@ export class Testnet {
     const deployer = Address.fromString(source.publicKey());
     const operation = () => Operation.createCustomContract({ address: deployer, wasmHash: fromHex(codeHash), salt, constructorArgs });
     return (await this.send(source, operation, "deploy")) as string;
+  }
+
+  /** Pays for these ledger entries to stay live. They need no permission from their contracts. */
+  async keepLive(source: Keypair, keys: xdr.LedgerKey[]): Promise<void> {
+    const sorobanData = new SorobanDataBuilder().setReadOnly(keys).build();
+    const attempt = async () => {
+      const plain = await build(this.network, source.publicKey(), [Operation.extendFootprintTtl({ extendTo: LIVE_FOR_LEDGERS })]);
+      const draft = TransactionBuilder.cloneFrom(plain, { sorobanData }).build();
+      const transaction = await this.network.server.prepareTransaction(draft);
+      transaction.sign(source);
+      return dispatch(this.network, transaction, this.outbox);
+    };
+    await this.land("keeping the contracts live", attempt, isSent);
   }
 
   /** Friendbot often answers before the node has seen the new account, so this looks more than once. */
