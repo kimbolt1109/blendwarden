@@ -91,7 +91,8 @@ npm start                      # keeps watching
 ```
 
 For a smart account you already have, `npm run install-guard` adds a guarded bot key to it,
-and `npm run remove-guard` takes a stolen one away and looks for other rules with the same key. The top of
+and `npm run remove-guard` takes a stolen one away and looks for other rules with the same key. Both
+ran on the test network on 26 December 2026. The top of
 [install-guard.ts](keeper/demo/install-guard.ts) and [remove-guard.ts](keeper/demo/remove-guard.ts)
 list what they need.
 

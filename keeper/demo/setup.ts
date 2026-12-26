@@ -136,7 +136,7 @@ async function readLimits(network: Network, env: Environment): Promise<TokenLimi
       const [token = "", amount = ""] = part.trim().split(":");
       if (!StrKey.isValidContract(token)) throw new Error(`${name} must look like <token contract>:<amount>, not "${part}".`);
       const [symbol, decimals] = await Promise.all(["symbol", "decimals"].map((method) => readContract(network, token, method)));
-      const known = limits.get(token) ?? { token, symbol: String(symbol) };
+      const known = limits.get(token) ?? { token, symbol: symbol === "native" ? "XLM" : String(symbol) };
       limits.set(token, { ...known, [job]: toUnits(amount, decimals as number) });
     }
   }
